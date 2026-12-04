@@ -94,9 +94,9 @@ describe('real Cordis service composition', () => {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({type:'client-request',rpcId:'lifecycle',method:'dsh-emoji-settings/get',payload:{}}),
     })
-    await vi.waitFor(async () => expect((await (await shared.fetch(request())).json()).result.ok).toBe(true))
+    await vi.waitFor(async () => expect((await (await shared.fetch(request(), ctx.connection.browserPeer)).json()).result.ok).toBe(true))
     await fiber.dispose()
-    expect((await shared.fetch(request())).status).toBe(404)
+    expect((await shared.fetch(request(), ctx.connection.browserPeer)).status).toBe(404)
     expect(ctx.settings.describe().map(entry => entry.ns)).not.toContain(EMOJI_SETTINGS_NS)
   })
   it('兼容顶层 system 的请求', async () => {

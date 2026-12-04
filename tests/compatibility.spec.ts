@@ -1,11 +1,22 @@
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { evaluatePluginCompatibility } from '@deepseek-ai/dsh-app-boot'
 import { describe, expect, it } from 'vitest'
+
+const { satisfies } = createRequire(import.meta.resolve('@deepseek-ai/dsh-app-boot'))('semver')
 
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
 describe('DSH installation compatibility', () => {
-  it.each(['0.1.7-rc.2', '0.2.0-rc.2'])('admits DSH %s without exemptions', (version) => {
+  it('admits 0.2.2-rc.5 peers without includePrerelease', () => {
+    for (const [name, range] of Object.entries(manifest.peerDependencies)) {
+      if (name.startsWith('@deepseek-ai/dsh-')) {
+        expect(satisfies('0.2.2-rc.5', range), name).toBe(true)
+      }
+    }
+  })
+
+  it.each(['0.1.7-rc.2', '0.2.0-rc.2', '0.2.2-rc.5'])('admits DSH %s without exemptions', (version) => {
     expect(evaluatePluginCompatibility(manifest, {}, version)).toBeUndefined()
   })
 

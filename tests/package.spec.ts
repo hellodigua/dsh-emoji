@@ -49,22 +49,23 @@ describe('Profile Bundle package', () => {
     expect(packageJson.dsh.compatibility.dshReleases).toEqual({
       '0.1.7-rc.2': 'unknown',
       '0.2.0-rc.2': 'unknown',
+      '0.2.2-rc.5': 'unknown',
     })
     const dshPeers = Object.entries(packageJson.peerDependencies)
       .filter(([name]) => name.startsWith('@deepseek-ai/dsh-'))
     expect(dshPeers.length).toBeGreaterThan(0)
     for (const [, range] of dshPeers) {
-      expect(range).toBe('^0.1.7-rc.2 || ^0.2.0-rc.2')
+      expect(range).toBe('^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.5')
     }
     expect(packageJson.peerDependencies['@deepseek-ai/cordis']).toBe('^4.0.4')
     expect(packageJson.peerDependencies['@deepseek-ai/cordis-plugin-loader']).toBe('^1.0.5')
     expect(packageJson.peerDependencies['@deepseek-ai/schemastery']).toBe('^3.18.4')
     for (const [name] of dshPeers) {
-      expect(packageJson.devDependencies[name]).toBe('0.2.0-rc.2')
+      expect(packageJson.devDependencies[name]).toBe('0.2.2-rc.5')
     }
-    expect(packageJson.devDependencies['@deepseek-ai/cordis']).toBe('4.0.4')
-    expect(packageJson.devDependencies['@deepseek-ai/cordis-plugin-loader']).toBe('1.0.5')
-    expect(packageJson.devDependencies['@deepseek-ai/schemastery']).toBe('3.18.4')
+    expect(packageJson.devDependencies['@deepseek-ai/cordis']).toBe('4.1.0')
+    expect(packageJson.devDependencies['@deepseek-ai/cordis-plugin-loader']).toBe('1.1.0')
+    expect(packageJson.devDependencies['@deepseek-ai/schemastery']).toBe('3.19.0')
     expect(JSON.stringify(packageJson)).not.toContain('link:../test-hellodigua')
     expect(pnpmWorkspace).toMatch(/^autoInstallPeers: true$/m)
     expect(pnpmWorkspace).toMatch(/^nodeLinker: hoisted$/m)
