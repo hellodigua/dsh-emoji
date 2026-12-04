@@ -1,6 +1,6 @@
 {
   "name": "dsh-emoji",
-  "version": "0.3.6",
+  "version": "0.4.0",
   "type": "module",
   "description": "Tiny semantic inline emoji for DSH Agent responses",
   "keywords": [
