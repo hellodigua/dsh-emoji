@@ -22,7 +22,7 @@ Loader 的 Config 以 `.volatile()` 声明整个配置对象。Settings 将它�
 ## 数据流
 
 1. Host half 读取官方 `Volatile<EmojiSettings>` 配置引用，Settings 服务按 Loader schema 自动发现表单；可选注入中以 `configure({ auto: false }, ctx.fiber)` 声明自有页面策略，Settings 服务缺席不影响表情转写。
-2. Web Client 注入 `dsh-client-ui-plugin-manager`，以包名 `dsh-emoji` 为 key 在 `plugins.bundle.config` 注册配置卡片。卡片在插件详情页默认展开。
+2. Web Client 注入 `dsh-client-ui-plugin-manager`，以包名 `dsh-emoji` 为 key 在 `plugins.bundle.config` 注册配置卡片。卡片在插件详情页默认展开。宿主提供 `pluginChanges` 时，插件在自身 Bundle 变更完成后读取设置。
 3. Client 通过 `/api` 通道下 `dsh-emoji-settings/*` 的 Connection RPC 执行 `get`、`save`、`reset`、`pack-upload`、`pack-remove`；包操作细节见 [`user-emoji-packs.md`](user-emoji-packs.md)。
 4. 写入携带 Settings revision；陈旧写入返回稳定的 `settings-conflict` 错误码，避免覆盖其他标签页的新值。Host wire message 使用英文 canonical 文案，Client 不直接向用户展示它。
 5. Loader 提交实时配置后发出 `loader/volatile-update`；模式或附加提示词改变时触发 `system-prompt/change`，读取值始终来自官方配置引用。
