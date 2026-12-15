@@ -86,11 +86,11 @@ User packs live under `$DSH_HOME/emoji-packs/` (default `~/.dsh/emoji-packs/`), 
 
 ## Compatibility
 
-Supports DSH versions admitted by `^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.5`, with Node.js `>=24.9.0`. Development pins the exact DSH `0.2.2-rc.5` type graph; the Web Profile supplies the shared runtime. Full runtime acceptance status is recorded in `package.json` under `dsh.compatibility.dshReleases`. Settings persist in the active Profile's `cordis.patch.yml`; image packs live in DSH Home.
+Supported DSH range: `^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.5 || ^0.3.0-rc.2`. Use Node.js `>=24.9.0` and meet the requirements of your DSH version. The Web Profile supplies the shared runtime. Settings persist in the active Profile's `cordis.patch.yml`, and image packs live in DSH Home. See `dsh.compatibility.dshReleases` in `package.json` for each release's verification status.
 
 ## Local development
 
-Requires Node.js `>=24.9.0` and pnpm 11.
+Development targets DSH `0.3.0-rc.2` and requires Node.js `^24.22.3 || >=26.13.1` and pnpm 11.
 
 ```sh
 corepack pnpm install

@@ -3,8 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ClientConnectionRpc } from '@deepseek-ai/dsh-client-connection/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 
-// 此文件验证插件自己的设置状态和样式；DSH primitives 的根入口还会加载
-// Markdown/KaTeX CSS，在 Node 测试环境中用最小组件替身隔离该平台资源。
+// Node 测试中只替换浏览器提供的图标组件。
 vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
   IconChevronDownOutlineRegular: () => null,
 }))
@@ -46,8 +45,18 @@ afterEach(() => {
 })
 
 describe('Web Client inline style', () => {
-  it('按包名注册官方 Bundle 配置插槽', () => {
-    const register = vi.fn(() => vi.fn())
+  it.each([false, true])('按包名注册配置插槽并等待启用完成再读设置（热启用：%s）', (hotEnable) => {
+    let busy = hotEnable
+    const listeners = new Set<() => void>()
+    const changes = {
+      getSnapshot: () => busy,
+      subscribe: (fn: () => void) => {
+        listeners.add(fn)
+        return () => listeners.delete(fn)
+      },
+    }
+    const bundle = vi.fn(() => changes)
+    const register = vi.fn((_options: unknown) => vi.fn())
     const rpc = {
       call: vi.fn().mockResolvedValue({
         ok: true,
@@ -56,7 +65,10 @@ describe('Web Client inline style', () => {
     }
     const ctx = {
       effect: vi.fn((setup: () => unknown) => { setup() }),
-      get: vi.fn(() => ({ rpc, isLoopback: true })),
+      get: (name: string) => {
+        if (name === 'connection') return { rpc, isLoopback: true }
+        if (name === 'pluginChanges' && hotEnable) return { bundle }
+      },
       locale: { register: vi.fn(() => vi.fn()) },
       on: vi.fn(() => vi.fn()),
       remote: { $on: vi.fn(() => vi.fn()) },
@@ -68,6 +80,15 @@ describe('Web Client inline style', () => {
 
     applyClient(ctx as unknown as ClientContext)
 
+    if (hotEnable) {
+      expect(bundle).toHaveBeenCalledWith('dsh-emoji')
+      listeners.forEach(fn => fn())
+      expect(rpc.call).not.toHaveBeenCalled()
+      busy = false
+      listeners.forEach(fn => fn())
+      expect(listeners.size).toBe(0)
+    }
+    expect(rpc.call).toHaveBeenCalledTimes(1)
     expect(register).toHaveBeenCalledTimes(1)
     expect(register.mock.calls[0]?.[0]).toMatchObject({
       name: 'plugins.bundle.config',

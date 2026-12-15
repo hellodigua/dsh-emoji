@@ -190,14 +190,26 @@ export function apply(ctx: ClientContext): void {
       disposeStyle()
     }
   }, 'dsh-emoji: inline style')
-  void controller.refresh()
-
   ctx.effect(() => {
+    const changes = ctx.get('pluginChanges')?.bundle(EMOJI_SETTINGS_NAMESPACE)
+    let unsubscribe: (() => void) | undefined
+    // 热启用时，等 Host 完成 Bundle 变更再请求设置。
+    const refresh = (): void => {
+      if (changes?.getSnapshot()) {
+        unsubscribe ??= changes.subscribe(refresh)
+        return
+      }
+      unsubscribe?.()
+      unsubscribe = undefined
+      controller.invalidate()
+    }
     const disposeSettings = ctx.remote.$on('settings/document-updated', (namespace) => {
-      if (namespace === EMOJI_SETTINGS_NAMESPACE) controller.invalidate()
+      if (namespace === EMOJI_SETTINGS_NAMESPACE) refresh()
     })
-    const disposeReset = ctx.on('connection/reset', controller.invalidate)
+    const disposeReset = ctx.on('connection/reset', refresh)
+    refresh()
     return () => {
+      unsubscribe?.()
       disposeSettings()
       disposeReset()
     }

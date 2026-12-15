@@ -4,13 +4,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
-import { HostConnectionService } from '@deepseek-ai/dsh-client-connection'
+import * as Connection from '@deepseek-ai/dsh-client-connection'
 import HttpServer from '@deepseek-ai/dsh-host-webserver'
 import LlmService, {
   LlmAdapter, markAgentLoopRequest, createSystemMessage,
   type GenerateOptions, type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import { configurationFixture } from './configuration-fixture.ts'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import {
   applyWithPackStore, Config, DEFAULT_EMOJI_SETTINGS, EMOJI_GUIDANCE, EMOJI_KEY_SET,
@@ -18,6 +21,14 @@ import {
 import { EMOJI_SETTINGS_NS } from '../src/settings.ts'
 import { EmojiPackStore } from '../src/packs.ts'
 import { EMOJIS } from '../src/catalog.ts'
+
+declare module '@deepseek-ai/dsh-llm/types' {
+  interface LlmRequestPurposeMap {
+    compaction: true
+  }
+}
+
+const ownerRequest = { headers: { 'x-test-peer': 'owner' } }
 
 class TextAdapter extends LlmAdapter {
   text = '你好 😊'
@@ -40,7 +51,7 @@ afterEach(async () => {
   packRoot = undefined
 })
 
-async function setup(options?: { settings?: boolean; connection?: boolean }): Promise<{ ctx: Context; adapter: TextAdapter; packs: EmojiPackStore; fiber: Fiber }> {
+async function setup(options?: { settings?: boolean }): Promise<{ ctx: Context; adapter: TextAdapter; packs: EmojiPackStore; fiber: Fiber }> {
   const adapter = new TextAdapter()
   packRoot = await mkdtemp(join(tmpdir(), 'dsh-emoji-packs-'))
   const packs = new EmojiPackStore({ root: packRoot })
@@ -48,16 +59,23 @@ async function setup(options?: { settings?: boolean; connection?: boolean }): Pr
     settings: options?.settings === true,
     plugin: { Config, inject: ['llm', 'systemPrompt'], apply: (ctx: Context, config: Config) => applyWithPackStore(ctx, config, packs) },
     prepare: (ctx) => {
+      ctx.plugin(SessionStore)
+      ctx.plugin(PersistedSessionDataService)
+      ctx.plugin(SessionProjectionRegistry)
       ctx.plugin(SystemPrompt)
       ctx.plugin(LlmService)
       ctx.inject(['llm'], child => { child.llm.registerAdapter(['test'], adapter) })
       ctx.plugin(HttpServer, { host: '127.0.0.1', port: 0 })
-      if (options?.connection === true) ctx.plugin(Object.assign((child: Context) => {
-        new HostConnectionService(child, [], { isAuthenticated: () => true } as never)
-      }, { inject: ['webServer'] }))
+      ctx.plugin(Connection)
     },
   })
   context = fixture.ctx
+  context.connection.authentication.register({
+    authenticate: ({ headers }) => {
+      const peer = headers instanceof Headers ? headers.get('x-test-peer') : headers['x-test-peer']
+      return peer === 'owner' ? fixture.ctx.connection.browserPeer : undefined
+    },
+  })
   const fiber = [...context.loader.entries()].find(entry => entry.options.id === 'dsh-emoji')!.fiber!
   return { ctx: context, adapter, packs, fiber }
 }
@@ -88,7 +106,7 @@ async function modelText(ctx: Context, legacy = false): Promise<string> {
 
 describe('real Cordis service composition', () => {
   it('卸载时移除共享 API 路由和设置命名空间', async () => {
-    const { ctx, fiber } = await setup({ settings: true, connection: true })
+    const { ctx, fiber } = await setup({ settings: true })
     const shared = ctx.connection.createSharedFetchHandler('/api')
     const request = () => new Request('http://localhost/api/dsh-emoji-settings/get', {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -112,7 +130,8 @@ describe('real Cordis service composition', () => {
     const image = /!\[😊\]\(([^)]+)\)/.exec(text)?.[1]
     expect(image).toContain(`http://127.0.0.1:${String(ctx.webServer.port)}/api/dsh-emoji/assets/deepseek/8/ds_01.png`)
 
-    const response = await fetch(String(image))
+    expect((await fetch(String(image))).status).toBe(401)
+    const response = await fetch(String(image), ownerRequest)
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('image/png')
   })
@@ -160,7 +179,7 @@ describe('real Cordis service composition', () => {
     await fiber.dispose()
     expect(renderPrompt(await ctx.systemPrompt.assemble())).not.toContain('dsh-inline-reaction:mode=')
     expect(await modelText(ctx)).toBe('你好 😊')
-    expect((await fetch(`http://127.0.0.1:${String(ctx.webServer.port)}/api/dsh-emoji/assets/deepseek/ds_01.png`)).status).toBe(404)
+    expect((await fetch(`http://127.0.0.1:${String(ctx.webServer.port)}/api/dsh-emoji/assets/deepseek/ds_01.png`, ownerRequest)).status).toBe(404)
   })
 
   it('持久化设置可在关闭、智能与高频之间实时切换', async () => {
@@ -221,7 +240,7 @@ describe('real Cordis service composition', () => {
     const text = await modelText(ctx)
     const image = /!\[😊\]\(([^)]+)\)/.exec(text)?.[1]
     expect(image).toContain('/api/dsh-emoji/assets/custom-blue/1.0.0/happy.png')
-    const response = await fetch(String(image))
+    const response = await fetch(String(image), ownerRequest)
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('image/png')
   })
@@ -238,7 +257,7 @@ it('switches block guidance and preserves the layout marker in final streamed ou
   const text = await modelText(ctx)
   const url = /!\[😊\]\(([^)]+)\)/.exec(text)?.[1]
   expect(url).toMatch(/#dsh-emoji-block$/)
-  expect((await fetch(String(url))).status).toBe(200)
+  expect((await fetch(String(url), ownerRequest)).status).toBe(200)
   await ctx.settings.update(EMOJI_SETTINGS_NS, { activePack: DEFAULT_EMOJI_SETTINGS.activePack })
   await vi.waitFor(async () => {
     expect(renderPrompt(await ctx.systemPrompt.assemble())).not.toContain('alone in its own paragraph')

@@ -97,11 +97,11 @@ sarcastic, cool, celebrate, cheer, thanks, sorry, hug, please, applause
 
 ## 兼容性
 
-支持 DSH `0.1.7-rc.2`、`0.2.0-rc.2` 与 `0.2.2-rc.5` 所属的 peer 范围（`^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.5`），以及 Node.js `>=24.9.0`。本地开发固定 DSH `0.2.2-rc.5` 的精确类型链，部署时由 Web Profile 提供共享运行时；完整运行验收状态记录在 `package.json` 的 `dsh.compatibility.dshReleases` 中。设置保存到当前 Profile 的 `cordis.patch.yml`，表情素材保存在 DSH Home 中。
+DSH 兼容范围为 `^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.5 || ^0.3.0-rc.2`。插件要求 Node.js `>=24.9.0`，同时须满足所用 DSH 版本的要求。Web Profile 提供共享运行时，设置保存在当前 Profile 的 `cordis.patch.yml`，表情素材保存在 DSH Home。各版本验收状态见 `package.json` 的 `dsh.compatibility.dshReleases`。
 
 ## 本地开发
 
-需要 Node.js `>=24.9.0` 和 pnpm 11。
+本地开发使用 DSH `0.3.0-rc.2`，需要 Node.js `^24.22.3 || >=26.13.1` 和 pnpm 11。
 
 ```sh
 corepack pnpm install
