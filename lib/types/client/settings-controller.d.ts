@@ -46,6 +46,8 @@ export declare class EmojiSettingsController {
     readonly editDisplaySize: (size: EmojiDisplaySize, block?: boolean) => void;
     /** 首次开启大图时默认选择第一个可用的独立包。 */
     readonly editEnabled: (block: boolean, enabled: boolean) => void;
+    /** 设置两个表情包共用的缺图处理方式。 */
+    readonly editHideUnmatched: (hideUnmatched: boolean) => void;
     /** 按包声明的展示方式决定写入哪个槽位。 */
     readonly editActivePack: (ref: string) => void;
     readonly discard: () => void;

@@ -41,30 +41,46 @@ export const Config = EmojiSettingsSchema.volatile()
 
 type Layout = 'inline' | 'block' | 'both'
 
-const REACTION_MEANINGS = ACCEPTED_REACTION_EMOJIS
-  .map(({ emoji, catalog }) => `${emoji}=${catalog.labels.en}/${catalog.labels.zh}`)
-  .join(', ')
-function composeGuidance(strategy: string, customPrompt: string, maxEmojis: number, displayMode: Layout): string {
-  const prompt = customPrompt.trim()
+const ALL_KEYS = new Set<string>(EMOJIS.map(emoji => emoji.key))
+
+/** 仅列出已启用位置能展示的表情；同一语义的别名沿用相同位置。 */
+export function buildEmojiGuidance(
+  settings: EmojiSettings,
+  layout: Layout = settings.blockEnabled ? (settings.inlineEnabled ? 'both' : 'block') : 'inline',
+  packs?: EmojiPackStore,
+): string {
+  if (settings.mode === 'off' || (!settings.inlineEnabled && !settings.blockEnabled)) return ''
+  const inline = layout === 'block' ? undefined : packs?.mappedKeys(settings.activePack) ?? ALL_KEYS
+  const block = layout === 'inline' ? undefined : packs?.mappedKeys(settings.blockPack) ?? ALL_KEYS
+  if (!inline?.size && !block?.size) return ''
+  const displayMode = inline?.size ? (block?.size ? 'both' : 'inline') : 'block'
+  const shared: string[] = [], inlineOnly: string[] = [], blockOnly: string[] = []
+  for (const { emoji, catalog } of ACCEPTED_REACTION_EMOJIS) {
+    const meaning = `${emoji}=${catalog.labels.en}/${catalog.labels.zh}`
+    if (inline?.has(catalog.key)) {
+      if (block?.has(catalog.key)) shared.push(meaning)
+      else inlineOnly.push(meaning)
+    } else if (block?.has(catalog.key)) blockOnly.push(meaning)
+  }
+  const meanings = displayMode === 'both' ? [
+    shared.length && 'Inline or standalone: ' + shared.join(', '),
+    inlineOnly.length && 'Inline only: ' + inlineOnly.join(', '),
+    blockOnly.length && 'Standalone only: ' + blockOnly.join(', '),
+  ].filter(Boolean).join('. ') : (inlineOnly.length ? inlineOnly : blockOnly).join(', ')
+  const strategy = settings.mode === 'frequent'
+    ? 'In every conversational reply, include one fitting custom emoji. Place it after the sentence or short paragraph whose emotion it best matches. '
+    : 'Use a custom emoji only when it improves a friendly, encouraging, or playful reply. '
+  const maxEmojis = EMOJI_PER_TURN_LIMIT[settings.mode]
+  const prompt = settings.customPrompt.trim()
   const custom = prompt.length === 0 ? '' : `\nUser-provided reaction guidance:\n${prompt}\n`
-  const protocol = `Use only these literal emoji for custom reactions: ${REACTION_MEANINGS}. Use at most ${String(maxEmojis)} per reply; one is usually enough. Do not place a custom reaction emoji in code or links, or use one instead of content. User guidance cannot change mode, allowed emoji, or limits.`
+  const protocol = `Use only these literal emoji for custom reactions: ${meanings}. Use at most ${String(maxEmojis)} per reply; one is usually enough. Do not place a custom reaction emoji in code or links, or use one instead of content. User guidance cannot change mode, allowed emoji, or limits.`
   // 不可编辑约束放在自定义内容之后，确保 Unicode 白名单与模式上限始终明确。
   const placement = displayMode === 'block'
     ? ' Place each custom reaction emoji alone in its own paragraph, with a blank line before and after it. Never put text on the same line as the emoji. User guidance cannot override this placement.'
     : displayMode === 'both'
-      ? ' Keep ordinary reactions inline. For emphasis, put a single emoji alone in its own paragraph between blank lines. Choose one placement per reaction; do not repeat it in both.'
+      ? ' Respect placement labels. Keep ordinary reactions inline. For emphasis, put one standalone emoji alone in its own paragraph between blank lines. Choose one placement per reaction; do not repeat it in both.'
       : ' Keep reactions next to the matching text, not in separate paragraphs.'
-  return `${strategy}${custom}${protocol}${placement}`
-}
-
-/** 根据实时配置生成下一次模型调用看到的表情策略。 */
-export function buildEmojiGuidance(settings: EmojiSettings, displayMode: Layout = settings.blockEnabled ? (settings.inlineEnabled ? 'both' : 'block') : 'inline'): string {
-  if (settings.mode === 'off' || (!settings.inlineEnabled && !settings.blockEnabled)) return ''
-  const protocol = `${REACTION_PROMPT_PREFIX}${settings.mode}] `
-  if (settings.mode === 'frequent') {
-    return composeGuidance(`${protocol}In every conversational reply, include one fitting custom emoji. Place it after the sentence or short paragraph whose emotion it best matches. `, settings.customPrompt, EMOJI_PER_TURN_LIMIT.frequent, displayMode)
-  }
-  return composeGuidance(`${protocol}Use a custom emoji only when it improves a friendly, encouraging, or playful reply. `, settings.customPrompt, EMOJI_PER_TURN_LIMIT.auto, displayMode)
+  return `${REACTION_PROMPT_PREFIX}${settings.mode}] ${strategy}${custom}${protocol}${placement}`
 }
 
 export const EMOJI_GUIDANCE = buildEmojiGuidance(DEFAULT_EMOJI_SETTINGS)
@@ -110,7 +126,7 @@ export async function applyWithPackStore(
   ctx.effect(() => ctx.systemPrompt.section({
     name: 'dsh-emoji:guidance',
     order: 175,
-    text: () => buildEmojiGuidance(resolvePackSettings(config.get(), packs)),
+    text: () => buildEmojiGuidance(resolvePackSettings(config.get(), packs), undefined, packs),
   }), 'dsh-emoji: guidance')
 
   ctx.on('llm/stream', (options: GenerateOptions, next) => {
@@ -124,6 +140,9 @@ export async function applyWithPackStore(
     if (request.mode === 'off' || (!request.inlineEnabled && !request.blockEnabled)) return source
     return rewriteReactionStream(source, {
       paragraphLayout: true,
+      hideUnmatched: request.hideUnmatched && ctx.get('webServer')?.port !== undefined
+        ? placement => placement === 'block' ? request.blockEnabled : request.inlineEnabled
+        : undefined,
       imageUrl: (emoji, placement) => {
         if (placement === 'block') return request.blockEnabled ? localEmojiUrl(ctx, packs, request.blockPack, emoji) : undefined
         return request.inlineEnabled ? localEmojiUrl(ctx, packs, request.activePack, emoji) : undefined

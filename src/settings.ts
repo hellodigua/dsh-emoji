@@ -48,6 +48,7 @@ export const EmojiSettingsSchema: z<EmojiSettings> = z.object({
     .description('The inline emoji pack for new responses.'),
   inlineEnabled: z.boolean().default(true),
   blockEnabled: z.boolean().default(false),
+  hideUnmatched: z.boolean().default(false),
   blockPack: z.union(['', z.string().pattern(EMOJI_PACK_REF_PATTERN)]).default(''),
   packRevision: z.natural()
     .default(0)

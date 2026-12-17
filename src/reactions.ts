@@ -27,6 +27,7 @@ export interface ReactionEmojiRewriteResult {
 export interface ReactionStreamRewriteOptions {
   readonly imageUrl: (emoji: EmojiCatalogEntry, placement: 'inline' | 'block') => string | undefined
   readonly paragraphLayout?: boolean
+  readonly hideUnmatched?: (placement: 'inline' | 'block') => boolean
   readonly maxEmojis?: number
 }
 
@@ -178,7 +179,7 @@ function graphemesByStart(text: string): ReadonlyMap<number, string> {
 function rewritePlainText(
   text: string,
   state: ReactionRewriteState,
-  imageUrl: ReactionStreamRewriteOptions['imageUrl'],
+  options: ReactionStreamRewriteOptions,
   protectedRanges: readonly ProtectedRange[],
   standalone?: ReadonlySet<number>,
   cache?: Map<string, string | undefined>,
@@ -220,15 +221,32 @@ function rewritePlainText(
       if (emoji && allowed) {
         const key = `${index}:${placement}:${emoji.key}`
         if (!cache || !cache.has(key)) {
-          url = imageUrl(emoji, placement)
+          url = options.imageUrl(emoji, placement)
           cache?.set(key, url)
         } else url = cache.get(key)
       }
+      const next = directImage?.end ?? index + grapheme.length
       if (emoji && url) {
         state.count += 1
         state.hasMeaningfulTextSinceEmoji = false
         output += `![${canonicalReactionEmoji(emoji)}](${url})`
         removedInlineEmoji = false
+      } else if (emoji && allowed && options.hideUnmatched?.(placement)) {
+        const rest = text.slice(next)
+        if (placement === 'block') {
+          // 去掉这一段的缩进和分隔空行，保留下一段（包括代码块）的缩进。
+          output = output.replace(/[ \t]+$/u, '')
+          index = next + (/^(?:[ \t]*\r?\n)+/u.exec(rest)?.[0].length ?? 0)
+          if (!text.slice(index).trim()) {
+            output = output.trimEnd()
+            index = text.length
+          }
+        } else {
+          if (!rest || /^[\s.,!?;:，。！？；：]/u.test(rest)) output = output.replace(/[ \t]+$/u, '')
+          index = next
+          if (!output || output.endsWith('\n')) index += /^[ \t]+/u.exec(rest)?.[0].length ?? 0
+        }
+        continue
       } else if (emoji && standalone) {
         output += directImage ? canonicalReactionEmoji(emoji) : grapheme
         removedInlineEmoji = false
@@ -236,7 +254,7 @@ function rewritePlainText(
         output = output.replace(/[ \t]+$/u, '')
         removedInlineEmoji = true
       }
-      index = directImage?.end ?? index + grapheme.length
+      index = next
       continue
     }
 
@@ -281,7 +299,9 @@ function rewriteTextFromState(
   const end = streaming ? Math.min(stableReactionPrefixEnd(text, ranges), paragraphs?.pending ?? text.length) : text.length
   const stable = text.slice(0, end)
   const protectedRanges = end === text.length ? ranges : markdownProtectedRanges(stable)
-  return { text: rewritePlainText(stable, state, options.imageUrl, protectedRanges, paragraphs?.positions, cache), state }
+  const rewritten = rewritePlainText(stable, state, options, protectedRanges, paragraphs?.positions, cache)
+  // 缺图段落可能连同前面的空行一起消失，增量流先保留待决空白。
+  return { text: streaming && options.hideUnmatched ? rewritten.trimEnd() : rewritten, state }
 }
 
 function rangeContaining(
@@ -614,7 +634,7 @@ export function rewriteReactionEmojiWithLimit(
     limit: Math.max(0, maxEmojis),
     hasMeaningfulTextSinceEmoji: initialEmojiCount === 0,
   }
-  const textWithEmoji = rewritePlainText(text, state, imageUrl, markdownProtectedRanges(text))
+  const textWithEmoji = rewritePlainText(text, state, { imageUrl }, markdownProtectedRanges(text))
   return { text: textWithEmoji, emojiCount: state.count }
 }
 

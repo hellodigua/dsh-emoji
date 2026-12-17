@@ -22,8 +22,9 @@ To try a prerelease, replace the package name in the installation command with `
 
 ## How it works
 
-- When the AI wants an emotional or decorative reaction, it chooses directly from 42 allowed Unicode emoji, such as `😊`. They resolve to 40 stable semantic keys, and the Host converts the chosen character into an image from the active emoji pack without another model call.
-- Choose, enable and resize inline emoji and standalone stickers independently. One emoji in its own paragraph uses a sticker; text or multiple emoji in a paragraph use the inline pack. Disabled slots, missing images and reactions beyond the limit keep their original characters.
+- The plugin tells the AI which emoji each active pack supports and replaces characters such as `😊` with the corresponding images without another model call.
+- Choose, enable and resize inline emoji and standalone stickers independently. One emoji in its own paragraph uses a sticker; text or multiple emoji in a paragraph use the inline pack. Disabled slots and reactions beyond the limit keep their original characters.
+- Missing images keep the original character by default. Enable **Hide unmatched emoji** to omit these reactions and any empty paragraphs they leave behind.
 - Rewriting applies only to the 40 canonical Unicode emoji, the common aliases `😄` and `🙂`, and this plugin's images. Other Unicode emoji, code, links, double-colon text, and ordinary Markdown images are left unchanged. The program never guesses the reply's emotion or inserts a fallback image. When multiple images match, the pack default wins; otherwise one is picked at random and saved with the reply.
 
 ## Adjusting emoji frequency

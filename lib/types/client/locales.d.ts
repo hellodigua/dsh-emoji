@@ -27,7 +27,9 @@ export declare const en: {
     readonly 'pack.upload': "Upload ZIP";
     readonly 'pack.uploading': "Uploading…";
     readonly 'pack.remove': "Remove";
-    readonly 'pack.help': "A single emoji in its own paragraph uses a sticker. Other emoji stay inline. Missing images keep the original character.";
+    readonly 'pack.help': "A single emoji in its own paragraph uses a sticker. Other emoji stay inline.";
+    readonly 'pack.hideUnmatched': "Hide unmatched emoji";
+    readonly 'pack.hideUnmatched.help': "Hide recognized emoji when the selected pack has no matching image.";
     readonly 'pack.preview.happy': "Happy";
     readonly 'pack.preview.laughing': "Laughing";
     readonly 'pack.preview.thinking': "Thinking";
@@ -99,6 +101,8 @@ export declare const zh: {
     'pack.uploading': string;
     'pack.remove': string;
     'pack.help': string;
+    'pack.hideUnmatched': string;
+    'pack.hideUnmatched.help': string;
     'pack.preview.happy': string;
     'pack.preview.laughing': string;
     'pack.preview.thinking': string;

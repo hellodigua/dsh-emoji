@@ -30,6 +30,8 @@ export declare class EmojiPackStore {
     private summary;
     /** 查询槽位时不组装整套预览。 */
     displayMode(ref: string): 'inline' | 'block' | undefined;
+    /** 按已校验的清单列出可用语义，不为提示词预选随机图片。 */
+    mappedKeys(ref: string): ReadonlySet<string>;
     assetUrl(ref: string, emoji: EmojiCatalogEntry): string | undefined;
     private assetPath;
     resolveAsset(id: string, version: string, file: string): ResolvedEmojiAsset | undefined;

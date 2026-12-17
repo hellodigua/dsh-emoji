@@ -114,6 +114,31 @@ describe('双槽段落转写', () => {
     expect(deltas.join('').match(/!\[/g) ?? []).toHaveLength(expected.length)
   })
 
+  it.each([
+    ['前文\n\n🤭', '前文'],
+    ['🤭\n\n后文', '后文'],
+    ['前文\n\n🤭\n\n🤭\n\n后文', '前文\n\n后文'],
+    ['前文\r\n\r\n  🤭  \r\n\r\n    代码 🤭', '前文\r\n\r\n    代码 🤭'],
+    ['🤭', ''],
+    ['句中 🤭，🍉 👍🏽', '句中，🍉 👍🏽'],
+    ['A 🤭B 🤭 C', 'A B C'],
+    ['[🤭](https://example.org/🤭) 和 `🤭' + String.fromCharCode(96), '[🤭](https://example.org/🤭) 和 `🤭' + String.fromCharCode(96)],
+  ])('隐藏缺图时增量与最终结果一致：%s', async (text, expected) => {
+    const chunks = await collect(rewriteReactionStream(streamDeltas(Array.from(text)), {
+      paragraphLayout: true, hideUnmatched: () => true, imageUrl: () => undefined,
+    }))
+    expect(chunks.flatMap(c => c.type === 'text-delta' ? [c.text] : []).join('')).toBe(expected)
+    expect(chunks.find(c => c.type === 'block-end')).toMatchObject({ block: { text: expected } })
+  })
+
+  it('只隐藏启用位置的缺图表情，保留未启用和超额的原字符', async () => {
+    const chunks = await collect(rewriteReactionStream(streamDeltas(['句中 🤭\n\n🤭\n\n👌\n\n🤭']), {
+      paragraphLayout: true, maxEmojis: 1, hideUnmatched: slot => slot === 'block',
+      imageUrl: emoji => emoji.key === 'okay' ? '/ok' : undefined,
+    }))
+    expect(chunks.flatMap(c => c.type === 'text-delta' ? [c.text] : []).join('')).toBe('句中 🤭\n\n![👌](/ok)\n\n🤭')
+  })
+
   it('缺图不占用次数，禁用、无映射和超额时都保留完整原字符', async () => {
     const chunks = await collect(rewriteReactionStream(streamDeltas(['🙂\n', '\n🤗\n\n', '好 😊', ' 👍']), {
       paragraphLayout: true, maxEmojis: 1,

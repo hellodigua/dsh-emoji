@@ -10,8 +10,8 @@ export declare const inject: string[];
 export type Config = Volatile<EmojiSettings>;
 export declare const Config: import("@deepseek-ai/schemastery").default<NoInfer<EmojiSettings>, NoInfer<EmojiSettings>, "volatile">;
 type Layout = 'inline' | 'block' | 'both';
-/** 根据实时配置生成下一次模型调用看到的表情策略。 */
-export declare function buildEmojiGuidance(settings: EmojiSettings, displayMode?: Layout): string;
+/** 仅列出已启用位置能展示的表情；同一语义的别名沿用相同位置。 */
+export declare function buildEmojiGuidance(settings: EmojiSettings, layout?: Layout, packs?: EmojiPackStore): string;
 export declare const EMOJI_GUIDANCE: string;
 /** 挂载动态提示词、LLM 流转写、持久化设置 RPC 和静态素材路由。 */
 export declare function applyWithPackStore(ctx: Context, config: Config, packs: EmojiPackStore): Promise<void>;
