@@ -21,6 +21,7 @@ export interface EmojiSettingsCardFace {
   editMode: (mode: EmojiMode) => void
   editDisplaySize: (displaySize: EmojiDisplaySize, block: boolean) => void
   editEnabled: (block: boolean, enabled: boolean) => void
+  editHideUnmatched: (hideUnmatched: boolean) => void
   editCustomPrompt: (value: string) => void
   editActivePack: (packRef: string) => void
   uploadPack: (file: File) => void
@@ -446,6 +447,15 @@ export function EmojiSettingsCard(props: EmojiSettingsCardProps) {
                 />
               </label>
               <span style={styles.description}>{props.t('pack.help')}</span>
+            </div>
+            <div style={styles.promptField}>
+              <label style={styles.promptLabel}>
+                <input type="checkbox" role="switch" checked={state.draft.hideUnmatched} disabled={!editable}
+                  aria-describedby="dsh-emoji-unmatched-help"
+                  onChange={event => { props.editHideUnmatched(event.currentTarget.checked) }} />
+                {props.t('pack.hideUnmatched')}
+              </label>
+              <span id="dsh-emoji-unmatched-help" style={styles.description}>{props.t('pack.hideUnmatched.help')}</span>
             </div>
             <div style={styles.promptField}>
               <div style={styles.promptHeading}>

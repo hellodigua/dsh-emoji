@@ -2,7 +2,7 @@
 
 ## 运行时主链路
 
-1. `src/index.ts` 根据实时 Settings 生成带 `[dsh-inline-reaction:mode=…]` 的英文 canonical system prompt，将用户可编辑的 `customPrompt` 夹在频率策略与不可编辑约束之间；提示以 `Unicode=English/中文` 紧凑目录提供 42 个受控输入字符，对应 40 个核心语义 key，不向模型暴露内部 key 或插件包名。
+1. `src/index.ts` 根据实时 Settings 生成带 `[dsh-inline-reaction:mode=…]` 的英文 canonical system prompt，将用户可编辑的 `customPrompt` 夹在频率策略与不可编辑约束之间；提示以 `Unicode=English/中文` 紧凑目录按展示位置列出已启用表情包覆盖的字符，不向模型暴露内部 key 或插件包名。
 2. Agent 在面向用户的自然语言正文中，根据上下文选择一个规范 Unicode 表情；智能模式只在表情能改善表达时使用，允许零张；高频模式要求所有对话回复都加入一个匹配情绪的表情，并把它放在最相关的句子或短段落后。智能模式最多保留 3 张，高频模式最多保留 4 张，相同表情可以在正文不同位置重复。
 3. `src/index.ts` 用 global 监听跨过运行时 scope filter，以无辅助 `purpose` + 有效系统提示的私有模式标记界定主请求。`src/request-mode.ts` 支持显式 `system` 和 `messages` 中最新非空的官方 system 快照；最新快照无标记即关闭转写，忽略历史模式、空尾节点和用户正文；`src/reactions.ts` 按完整 grapheme cluster 在安全的 `text-delta` 边界精确转写 40 个规范字符与两个明确别名，并跨 block 累计数量。转写前用 `mdast-util-from-markdown` 取得 CommonMark AST 的真实代码、链接和图片节点边界，另行保护裸 HTTP(S) URL；尚未闭合的流式片段由状态扫描器跟踪链接目标的括号层级与 HTML 属性引号，普通方括号在闭合且出现非链接后缀后立即恢复输出，避免提前发出之后需要撤回的内容或无意义地扣住后文。关闭的位置或超额表情保留原字符；未知 Unicode、肤色或性别变体和双冒号文本保持原样，不做近似匹配。模型直出的本插件 Markdown 图片会按标准文件名重新收敛到 catalog 和当前包 URL，未知文件名删除；代码、链接、普通外部图片和转义内容不改写。
 4. 转写请求开始时固定行内 `activePack` 与独立大图 `blockPack`，单个表情独占顶层段落时使用大图，其余使用行内图；结果引用当前 Host 的 `/api/dsh-emoji/assets/<pack-id>/<version>/<file>` 绝对 loopback URL，行内包失效时使用内置 `deepseek@8`，独立包失效时关闭大图。
@@ -32,7 +32,7 @@ python3 scripts/slice-deepseek-sheet.py \
 
 ## 配置链路
 
-- `src/settings-model.ts` 定义 Host/Client 共用文档与 RPC 契约，包括关闭、智能、高频三档模式、默认留空的 `customPrompt`、两种展示位置的开关和表情包引用和 Host 维护的包目录 `packRevision`；内置英文策略不进入持久化设置。
+- `src/settings-model.ts` 定义 Host/Client 共用文档与 RPC 契约，包括关闭、智能、高频三档模式、默认留空的 `customPrompt`、两种展示位置的开关和表情包引用、缺图开关 `hideUnmatched` 和 Host 维护的包目录 `packRevision`；内置英文策略不进入持久化设置。
 - `src/index.ts` 暴露 volatile Config，`src/settings.ts` 经 `SettingsForms` 读取和写入 Loader 配置投影，由 ConfigEditor 保存当前 Profile 的覆盖；`src/settings-routes.ts` 注册共享 `/api` 下的 get/save/reset 和包管理 RPC。Connection 统一负责认证、来源检查及请求体限制；wire message 使用英文 canonical 文案，客户端依赖稳定错误码而不是 message。
 - `src/client/settings-controller.ts` 管理 revision、草稿、网络竞态和有限错误状态；`locales.ts` 以英文定义完整键集合并检查中文翻译等价，`EmojiSettingsCard.tsx` 的全部可见文案都通过 locale seat 展示。附加提示词留空时保留内置规则，并可把当前 UI locale 的推荐示例一键写入草稿，不自动持久化。
 - `loader/volatile-update` 在模式、附加提示词、展示开关、选包或包目录代际变化时触发 `system-prompt/change`；下一次模型请求读取当前配置，无需重载插件。尺寸调整不触发提示词失效。

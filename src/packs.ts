@@ -417,6 +417,13 @@ export class EmojiPackStore {
     if (pack && !pack.removed) return pack.displayMode ?? 'inline'
   }
 
+  /** 按已校验的清单列出可用语义，不为提示词预选随机图片。 */
+  mappedKeys(ref: string): ReadonlySet<string> {
+    const pack = this.packs.get(ref)
+    if (!pack || pack.removed) return new Set()
+    return new Set(pack.keySet === UNI_KEY_SET ? pack.items.flatMap(item => item.keys) : Object.keys(pack.files))
+  }
+
   assetUrl(ref: string, emoji: EmojiCatalogEntry): string | undefined {
     const pack = this.packs.get(ref)
     if (pack === undefined || pack.removed) return undefined

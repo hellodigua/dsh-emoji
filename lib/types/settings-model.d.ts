@@ -24,6 +24,7 @@ export interface EmojiSettings {
     inlineEnabled: boolean;
     blockEnabled: boolean;
     blockPack: string;
+    hideUnmatched: boolean;
     /** 包目录变更代际，仅用于跨标签失效；不参与 AI 策略。 */
     packRevision: number;
 }

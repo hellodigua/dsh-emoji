@@ -46,6 +46,7 @@ export interface EmojiSettings {
   inlineEnabled: boolean
   blockEnabled: boolean
   blockPack: string
+  hideUnmatched: boolean
   /** 包目录变更代际，仅用于跨标签失效；不参与 AI 策略。 */
   packRevision: number
 }
@@ -60,6 +61,7 @@ export const DEFAULT_EMOJI_SETTINGS: Readonly<EmojiSettings> = Object.freeze({
   inlineEnabled: true,
   blockEnabled: false,
   blockPack: '',
+  hideUnmatched: false,
   packRevision: 0,
 })
 
@@ -106,6 +108,7 @@ export function parseEmojiSettings(value: unknown): EmojiSettings | undefined {
     || !isEmojiPackRef(candidate.activePack)
     || (candidate.inlineEnabled !== undefined && typeof candidate.inlineEnabled !== 'boolean')
     || (candidate.blockEnabled !== undefined && typeof candidate.blockEnabled !== 'boolean')
+    || (candidate.hideUnmatched !== undefined && typeof candidate.hideUnmatched !== 'boolean')
     || (candidate.blockPack !== undefined && candidate.blockPack !== '' && !isEmojiPackRef(candidate.blockPack))
     || parseRevision(candidate.packRevision) === undefined) return undefined
   return {
@@ -116,6 +119,7 @@ export function parseEmojiSettings(value: unknown): EmojiSettings | undefined {
     activePack: candidate.activePack,
     inlineEnabled: candidate.inlineEnabled ?? true,
     blockEnabled: candidate.blockEnabled ?? false,
+    hideUnmatched: candidate.hideUnmatched ?? false,
     blockPack: typeof candidate.blockPack === 'string' ? candidate.blockPack : '',
     packRevision: Number(candidate.packRevision),
   }

@@ -271,6 +271,40 @@ describe('real Cordis service composition', () => {
   })
 })
 
+
+it('按包分配提示词，在缺图开关打开后只隐藏未命中的独立表情', async () => {
+  const { ctx, packs, adapter } = await setup({ settings: true })
+  const png = new Uint8Array(await readFile(new URL('../assets/emoji/deepseek/ds_01.png', import.meta.url)))
+  const pack = await packs.installArchive(zipSync({
+    'pack.json': strToU8(JSON.stringify({
+      schemaVersion: 1, keySet: 'uniemoji-core@1', kind: 'sticker', name: { en: 'Test' },
+      uuid: 'd2e1dc47-5be0-4e03-9651-3f51cb53d6d4', id: 'tiny', version: '1.0.0',
+      author: { id: 'author' }, displayMode: 'block',
+      items: [{ id: 'joy', file: 'images/joy.png', name: { en: 'Joy' }, keys: ['happy'] }],
+    })),
+    'images/joy.png': png,
+  }))
+  await ctx.settings.update(EMOJI_SETTINGS_NS, { blockPack: pack.ref, blockEnabled: true })
+  await vi.waitFor(async () => {
+    const prompt = renderPrompt(await ctx.systemPrompt.assemble())
+    expect(prompt).toContain('Inline or standalone: 😊=Happy/开心, 🙂=Happy/开心. Inline only:')
+    expect(prompt.split('Inline only:')[1]).toContain('🤭=')
+    expect(prompt.match(/🤭=/gu)).toHaveLength(1)
+  })
+  adapter.text = '句中 🤭\n\n😊\n\n🤭'
+  expect(await modelText(ctx)).toMatch(/deepseek.*\n\n!\[😊\].*joy.png#dsh-emoji-block\)\n\n🤭$/)
+  await ctx.settings.update(EMOJI_SETTINGS_NS, { hideUnmatched: true })
+  await vi.waitFor(async () => expect(await modelText(ctx)).toMatch(/deepseek.*\n\n!\[😊\].*joy.png#dsh-emoji-block\)$/))
+  await ctx.settings.update(EMOJI_SETTINGS_NS, { inlineEnabled: false })
+  await vi.waitFor(async () => {
+    const prompt = renderPrompt(await ctx.systemPrompt.assemble())
+    expect(prompt).toContain('alone in its own paragraph')
+    expect(prompt).not.toContain('🤭=')
+    expect(prompt).toContain('🙂=Happy/开心')
+  })
+  expect(await modelText(ctx)).toMatch(/^句中 🤭\n\n!\[😊\].*joy.png#dsh-emoji-block\)$/)
+})
+
 it('keeps an existing standalone selection, adds inline independently, and can turn both off', async () => {
   const { ctx, packs, adapter } = await setup({ settings: true })
   await packs.installArchive(await customPackArchive('block'))

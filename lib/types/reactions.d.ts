@@ -12,6 +12,7 @@ export interface ReactionEmojiRewriteResult {
 export interface ReactionStreamRewriteOptions {
     readonly imageUrl: (emoji: EmojiCatalogEntry, placement: 'inline' | 'block') => string | undefined;
     readonly paragraphLayout?: boolean;
+    readonly hideUnmatched?: (placement: 'inline' | 'block') => boolean;
     readonly maxEmojis?: number;
 }
 /**

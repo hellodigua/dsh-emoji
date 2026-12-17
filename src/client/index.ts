@@ -226,6 +226,7 @@ export function apply(ctx: ClientContext): void {
         editMode: controller.editMode,
         editDisplaySize: controller.editDisplaySize,
         editEnabled: controller.editEnabled,
+        editHideUnmatched: controller.editHideUnmatched,
         editCustomPrompt: controller.editCustomPrompt,
         editActivePack: controller.editActivePack,
         uploadPack: controller.uploadPack,

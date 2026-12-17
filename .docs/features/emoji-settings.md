@@ -18,6 +18,7 @@ Settings 表单使用 Profile entry id `dsh-emoji`，当前字段如下：
 | `activePack` | 行内包 `id@version` | `deepseek@8` | 行内使用的表情包 |
 | `blockEnabled` | 布尔值 | `false` | 启用独立大图 |
 | `blockPack` | 独立包 `id@version` 或空字符串 | `""` | 独立段落使用的表情包 |
+| `hideUnmatched` | 布尔值 | `false` | 隐藏已启用位置缺图的受控表情及其独占的空段 |
 | `packRevision` | 非负整数 | `0` | 内部包目录代际，只用于跨标签失效，不可在卡片中编辑 |
 
 Loader 的 Config 以 `.volatile()` 声明整个配置对象。Settings 将它投影为实时表单，用户保存值写入当前 Profile 的 `cordis.patch.yml`；「恢复默认」保留包目录代际并恢复继承配置及 schema 默认值。更高优先级的 Home 或命令行配置遮蔽写入时，官方配置服务会拒绝保存。内置英文策略、Unicode 白名单与内部 key 映射属于代码事实，不写入配置。
@@ -29,7 +30,7 @@ Loader 的 Config 以 `.volatile()` 声明整个配置对象。Settings 将它�
 3. Client 通过 `/api` 通道下 `dsh-emoji-settings/*` 的 Connection RPC 执行 `get`、`save`、`reset`、`pack-upload`、`pack-remove`；包操作细节见 [`user-emoji-packs.md`](user-emoji-packs.md)。
 4. 写入携带 Settings revision；陈旧写入返回稳定的 `settings-conflict` 错误码，避免覆盖其他标签页的新值。Host wire message 使用英文 canonical 文案，Client 不直接向用户展示它。
 5. Loader 提交实时配置后发出 `loader/volatile-update`；模式、附加提示词、位置开关、选包或包目录代际改变时触发 `system-prompt/change`，读取值始终来自官方配置引用。
-6. 动态 prompt provider 在每次 assembly 时读取最新设置，把启用模式写入 `[dsh-inline-reaction:mode=<mode>]` 请求标记，并将 `customPrompt` 追加到内置策略后；LLM 流开始时固定两个位置的开关和选包。内置提示以 `Unicode=English/中文` 列出 42 个受控输入字符，对应 40 个核心语义 key，不暴露插件包名或内部 key；提示约束本身不保证模型服从。
+6. 动态 prompt provider 在每次 assembly 时读取最新设置，把启用模式写入 `[dsh-inline-reaction:mode=<mode>]` 请求标记，并将 `customPrompt` 追加到内置策略后；LLM 流开始时固定两个位置的开关和选包。内置提示以 `Unicode=English/中文` 列出已启用表情包覆盖的字符，并标明可用位置，不暴露插件包名或内部 key；提示约束本身不保证模型服从。
 7. global `llm/stream` 包装器跨过运行时 scope filter，只处理带上述标记且没有辅助 `purpose` 的主请求；受控 Unicode 表情在安全的 `text-delta` 边界确定性转成当前 Host 的素材 Markdown，待决尾部在 block 结束前收口，并跨 block 累计当前模式的数量。若模型从上下文模仿并直出本插件 Markdown 图片，标准文件名和 `_`→`-` 变体重新解析为 catalog key，再由当前包生成规范 URL；未知文件名删除且不占用数量额度。
 8. 上传或移除包后 Host 递增内部 `packRevision`，沿用 `settings/document-updated` 事件让其他已打开的卡片重读目录；存在未保存草稿时先保留草稿，放弃后再读取 Host，迟到的 refresh 不能覆盖请求发出后新建的草稿。
 9. Client controller 把 Host 错误码、非法响应和本地连接失败收敛为有限错误状态；设置卡片通过完整的 `zh/en` locale 字典显示所有标题、模式、尺寸、说明、状态、按钮和错误。
@@ -57,11 +58,11 @@ Loader 的 Config 以 `.volatile()` 声明整个配置对象。Settings 将它�
 - `off`：提示词为空，输出流不转写受控 Unicode 表情。
 - `auto`：只有表情能明显改善轻松友好的表达时才自然选择，允许零张，程序最多保留 3 张。
 - `frequent`：在所有对话回复中加入一个合适的自定义表情，并放在最能对应当前情绪的句子或短段落后；程序最多保留 4 张。
-- 内置频率策略、插入位置和协议约束使用英文 canonical 文案；42 项输入目录以 `Unicode=English/中文` 提供双语语义，不随 UI locale 改变，也不进入持久化配置。内部 40 个 key 只用于表情包文件与素材路由，不进入模型提示词。
+- 内置频率策略、插入位置和协议约束使用英文 canonical 文案；输入目录从 42 个字符中筛选已启用包支持的部分，以 `Unicode=English/中文` 提供双语语义，不随 UI locale 改变，也不进入持久化配置。内部 40 个 key 只用于表情包文件与素材路由，不进入模型提示词。
 - 附加提示词默认留空，可以使用任意语言；设置卡片明确说明留空时仍使用内置规则，并在空白状态提供“填入示例”按钮。示例按当前界面语言填入草稿，用户可以继续编辑，只有保存后才从下一次模型调用开始使用；恢复默认仍回到空字符串。
 - 设置卡片跟随 DSH 当前 `zh/en` locale；中英文键集合由 TypeScript 静态保证完整。DSH core 当前仍以中文作为缺失项 fallback，但本插件没有缺失键。
 - 插件不预设严肃、正式或高风险内容的跳过规则；用户可以在自定义提示词中自行定义。
-- 顶层普通段落中只有一个受控表情时使用独立包；句中或同段多个表情使用行内包。两个位置共享数量上限，禁用的位置或超额的表情保留原字符。缺图时保留原字符。其他 Unicode 表情、代码、链接和普通外部图片保持原文。
+- 顶层普通段落中只有一个受控表情时使用独立包；句中或同段多个表情使用行内包。两个位置共享数量上限，禁用的位置或超额的表情保留原字符。缺图默认保留原字符；`hideUnmatched` 只作用于已启用位置的缺图表情。其他 Unicode 表情、代码、链接和普通外部图片保持原文。
 
 `auto` 与 `frequent` 的触发频率、表情偏好、具体插入位置和用户定义的跳过场景都依赖模型遵循 prompt。插件不会在模型没有选择受控 Unicode 表情时自动补图，也不会由程序判断回复情绪。
 

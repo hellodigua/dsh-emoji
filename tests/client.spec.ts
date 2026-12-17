@@ -257,6 +257,7 @@ describe('Web Client settings controller', () => {
           activePack: BUILTIN_PACK_REF,
           inlineEnabled: true,
           blockEnabled: false,
+          hideUnmatched: false,
           blockPack: '',
           packRevision: 0,
         },
@@ -468,6 +469,11 @@ it('keeps inline and standalone sizes independent across pack switches and saves
   } } as ClientConnectionRpc
   const controller = new EmojiSettingsController(rpc, true)
   await controller.refresh()
+  controller.editHideUnmatched(true)
+  expect(controller.getSnapshot().dirty).toBe(true)
+  controller.editHideUnmatched(false)
+  expect(controller.getSnapshot().dirty).toBe(false)
+  controller.editHideUnmatched(true)
   controller.editDisplaySize('small')
   controller.editActivePack(CUSTOM_PACK.ref)
   controller.editDisplaySize('large', true)
@@ -481,7 +487,7 @@ it('keeps inline and standalone sizes independent across pack switches and saves
   expect(controller.getSnapshot().draft).toMatchObject({ displaySize: 'small', blockDisplaySize: 'large' })
   controller.save()
   await vi.waitFor(() => expect(controller.getSnapshot().saving).toBe(false))
-  expect(saved.settings).toMatchObject({ displaySize: 'small', blockDisplaySize: 'large', inlineEnabled: false, blockEnabled: true })
+  expect(saved.settings).toMatchObject({ displaySize: 'small', blockDisplaySize: 'large', inlineEnabled: false, blockEnabled: true, hideUnmatched: true })
   controller.editActivePack(BUILTIN_PACK.ref)
   controller.editDisplaySize('xlarge')
   expect(controller.getSnapshot().draft).toMatchObject({ displaySize: 'xlarge', blockDisplaySize: 'large' })

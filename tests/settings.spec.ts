@@ -83,7 +83,7 @@ describe('emoji display size settings', () => {
   it('旧配置补齐正常默认值，并拒绝未知尺寸', () => {
     expect(EmojiSettingsSchema({
       mode: 'auto', customPrompt: '', activePack: 'deepseek@8', packRevision: 0,
-    })).toMatchObject({ displaySize: 'normal' })
+    })).toMatchObject({ displaySize: 'normal', hideUnmatched: false })
     expect(() => EmojiSettingsSchema({
       mode: 'auto', displaySize: 'huge', customPrompt: '', activePack: 'deepseek@8', packRevision: 0,
     })).toThrow()

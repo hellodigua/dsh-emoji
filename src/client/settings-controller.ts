@@ -56,6 +56,7 @@ function sameSettings(left: EmojiSettings, right: EmojiSettings): boolean {
     && left.customPrompt === right.customPrompt
     && left.activePack === right.activePack && left.blockPack === right.blockPack
     && left.inlineEnabled === right.inlineEnabled && left.blockEnabled === right.blockEnabled
+    && left.hideUnmatched === right.hideUnmatched
 }
 
 function cloneSettings(value: EmojiSettings): EmojiSettings {
@@ -278,6 +279,9 @@ export class EmojiSettingsController {
     const blockPack = this.snapshot.draft.blockPack || this.snapshot.packs.find(pack => pack.displayMode === 'block')?.ref
     if (blockPack) this.edit({ blockEnabled: enabled, blockPack })
   }
+
+  /** 设置两个表情包共用的缺图处理方式。 */
+  readonly editHideUnmatched = (hideUnmatched: boolean): void => this.edit({ hideUnmatched })
 
   /** 按包声明的展示方式决定写入哪个槽位。 */
   readonly editActivePack = (ref: string): void => {
