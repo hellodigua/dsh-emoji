@@ -4,6 +4,7 @@ export const EMOJI_LOCALE_NS = 'dsh-emoji'
 
 /** English is the canonical dictionary and defines the complete key set. */
 export const en = {
+  section: 'Emoji',
   title: 'Whale Emoji',
   expand: 'Expand settings',
   collapse: 'Collapse settings',
@@ -79,6 +80,7 @@ export type EmojiLocaleKey = keyof typeof en
 
 /** Simplified Chinese translation, checked against the canonical English keys. */
 export const zh = {
+  section: '表情',
   title: '表情',
   expand: '展开设置',
   collapse: '收起设置',

@@ -29,7 +29,7 @@ To try a prerelease, replace the package name in the installation command with `
 
 ## Adjusting emoji frequency
 
-After installation and a Web Host restart, open **Plugins → dsh-emoji** in the sidebar:
+After installing the plugin and restarting the Web Host, open **Settings → Emoji** or configure **dsh-emoji** from **Plugins**:
 
 - **Off**: do not prompt for or replace emoji.
 - **Smart**: use emoji only when it meaningfully helps express emotion, up to 3 per turn. This is the default.
@@ -39,7 +39,7 @@ You can also choose an emoji pack, adjust its display size, or use **Additional 
 
 ## Uploading your own emoji pack
 
-Click **Upload ZIP** in the same settings card. After upload, select the pack and save; the next model call uses it without a Host restart. Custom packs use the same set of 40 semantic keys as the built-in pack. The AI keeps using the same allowed Unicode emoji while the Host changes only the image.
+Click **Upload ZIP** in the emoji settings. After upload, select the pack and save; the next model call uses it without a Host restart. Custom packs use the same set of 40 semantic keys as the built-in pack. The AI keeps using the same allowed Unicode emoji while the Host changes only the image.
 
 Two local ZIP formats are supported, with files at the root or in one top-level directory:
 

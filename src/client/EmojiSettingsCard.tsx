@@ -1,11 +1,12 @@
-/** “插件 → dsh-emoji”详情页中的配置卡片。 */
+/** 设置弹窗与插件详情页共用的表情配置。 */
 
-import { useState, type CSSProperties } from 'react'
+import { useId, useState, type CSSProperties } from 'react'
 import type {
   InjectFace, PropsLocale, PropsRuntime,
 } from '@deepseek-ai/dsh-client-ui-slots'
 import { IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import {
   EMOJI_DISPLAY_SIZES, EMOJI_DISPLAY_SIZE_EM, EMOJI_BLOCK_SIZE_PX, EMOJI_MODES, MAX_CUSTOM_PROMPT_LENGTH,
   type EmojiDisplaySize, type EmojiMode,
@@ -32,7 +33,7 @@ export interface EmojiSettingsCardFace {
 }
 
 export type EmojiSettingsCardProps =
-  PropsRuntime<'plugins.bundle.config'>
+  (PropsRuntime<'plugins.bundle.config'> | PropsRuntime<'settings.section'>)
   & PropsLocale<typeof EMOJI_LOCALE_NS>
   & InjectFace<EmojiSettingsCardFace>
 
@@ -85,6 +86,7 @@ const PREVIEW_COPY: Partial<Record<string, EmojiLocaleKey>> = {
 }
 
 const styles = {
+  section: { minWidth: 0, color: 'var(--dsw-alias-label-primary)' },
   card: {
     listStyle: 'none', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 12,
     background: 'var(--dsw-alias-bg-layer-3)', color: 'var(--dsw-alias-label-primary)',
@@ -102,9 +104,9 @@ const styles = {
     background: 'var(--dsw-alias-bg-module-platform)', color: 'var(--dsw-alias-label-secondary)',
   },
   body: { borderTop: '1px solid var(--dsw-alias-border-l2)', margin: '0 16px', padding: '14px 0 8px' },
-  fieldset: { margin: 0, padding: 0, border: 0 },
+  fieldset: { minWidth: 0, margin: 0, padding: 0, border: 0 },
   legend: { padding: 0, marginBottom: 8, fontSize: 13, fontWeight: 600 },
-  modeOptions: { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 },
+  modeOptions: { display: 'grid', gridTemplateColumns: 'repeat(var(--dsh-emoji-modes, 3), minmax(0, 1fr))', gap: 8 },
   mode: {
     minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5,
     padding: '8px 4px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 8,
@@ -113,14 +115,14 @@ const styles = {
   modeSelected: { borderColor: 'var(--dsw-alias-label-primary)' },
   modeDisabled: { cursor: 'default', opacity: 0.6 },
   modeRadio: { flex: '0 0 auto', margin: 0 },
-  modeTitle: { minWidth: 0, fontSize: 12, lineHeight: '18px', fontWeight: 500, whiteSpace: 'nowrap' },
+  modeTitle: { minWidth: 0, fontSize: 12, lineHeight: '18px', fontWeight: 500, overflowWrap: 'anywhere' },
   modeDescription: {
     minHeight: 18, margin: '10px 2px 0', fontSize: 12, lineHeight: '18px',
     color: 'var(--dsw-alias-label-tertiary)',
   },
   promptField: { display: 'flex', flexDirection: 'column', gap: 7, marginTop: 14 },
   promptLabel: { fontSize: 13, lineHeight: '20px', fontWeight: 600 },
-  promptHeading: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  promptHeading: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   promptExample: {
     flex: '0 0 auto', border: 0, padding: 0, background: 'none', color: 'var(--dsw-alias-label-secondary)',
     font: 'inherit', fontSize: 12, lineHeight: '20px', cursor: 'pointer', textDecoration: 'underline',
@@ -132,7 +134,7 @@ const styles = {
     lineHeight: 1.55, color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-module-platform)',
   },
   promptMeta: {
-    display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 11, lineHeight: '17px',
+    display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, fontSize: 11, lineHeight: '17px',
     color: 'var(--dsw-alias-label-tertiary)',
   },
   packField: { borderTop: '1px solid var(--dsw-alias-border-l2)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 7, marginTop: 14 },
@@ -154,17 +156,17 @@ const styles = {
     display: 'block', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis',
     fontSize: 12, lineHeight: '18px', fontWeight: 600, whiteSpace: 'nowrap',
   },
-  packMeta: { display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' },
+  packMeta: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, overflowWrap: 'anywhere', fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' },
   previews: {
     boxSizing: 'border-box', display: 'flex', flexWrap: 'nowrap', gap: 8, width: '100%',
     overflowX: 'auto', padding: '5px 2px 7px', scrollbarWidth: 'thin',
   },
   preview: { flex: '0 0 auto', width: 34, height: 34, objectFit: 'contain', borderRadius: 6 },
-  packActions: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 },
+  packActions: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 2 },
   upload: { flexShrink: 0, position: 'relative', overflow: 'hidden', display: 'inline-flex', alignItems: 'center' },
   hiddenFile: { position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none' },
   sizeFieldset: { minWidth: 0, margin: '2px 0 0', padding: 0, border: 0 },
-  sizeOptions: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 7 },
+  sizeOptions: { display: 'grid', gridTemplateColumns: 'repeat(var(--dsh-emoji-columns, 4), minmax(0, 1fr))', gap: 7 },
   sizePreview: {
     display: 'block', minHeight: 42, margin: '9px 2px 0', fontSize: 14,
     lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)', overflow: 'hidden',
@@ -174,7 +176,7 @@ const styles = {
   error: { margin: '10px 0 0', fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-state-error-primary)' },
   saved: { margin: '10px 0 0', fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)' },
   footer: {
-    display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8,
+    display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8,
     marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--dsw-alias-border-l2)',
   },
   button: {
@@ -202,7 +204,7 @@ function PackSlot({ props, state, editable, blockMode }: {
   editable: boolean
   blockMode: boolean
 }) {
-  const groupId = blockMode ? 'dsh-emoji-block' : 'dsh-emoji-inline'
+  const groupId = useId() + (blockMode ? '-block' : '-inline')
   const packs = state.packs.filter(pack => (pack.displayMode === 'block') === blockMode)
   const enabled = blockMode ? state.draft.blockEnabled : state.draft.inlineEnabled
   const selectedRef = blockMode ? state.draft.blockPack : state.draft.activePack
@@ -370,14 +372,17 @@ function PackSlot({ props, state, editable, blockMode }: {
 
 /** 渲染带暂存、保存、放弃和恢复默认能力的插件卡片。 */
 export function EmojiSettingsCard(props: EmojiSettingsCardProps) {
+  const id = useId()
+  const section = 'close' in props
+  const Root = section ? 'section' : 'li'
   const [open, setOpen] = useState(true)
   const state = props.useEmojiSettings(snapshot => snapshot)
   const editable = state.status === 'ready' && state.writable && !state.saving && !state.packBusy
   const revisionBlocked = state.error === 'conflict'
   const title = props.t('title')
   return (
-    <li data-dsh-emoji-settings-card="true" data-open={open ? 'true' : 'false'} style={styles.card}>
-      <button
+    <Root data-dsh-emoji-settings-card="true" data-open={section ? undefined : String(open)} style={section ? styles.section : styles.card}>
+      {section ? null : <button
         type="button"
         data-dsh-emoji-settings-header="true"
         style={styles.header}
@@ -392,10 +397,10 @@ export function EmojiSettingsCard(props: EmojiSettingsCardProps) {
         {state.dirty ? <span style={styles.badge}>{props.t('unsaved')}</span> : null}
         <span style={styles.badge}>{modeSummary(state, props.t)}</span>
         <IconChevronDownOutlineRegular className="dsh-emoji-settings-chevron" />
-      </button>
-      {open
+      </button>}
+      {section || open
         ? (
-          <div style={styles.body}>
+          <div style={section ? undefined : styles.body}>
             {state.status === 'loading' ? <p style={styles.status}>{props.t('status.loading')}</p> : null}
             {state.status === 'unavailable' ? <p style={styles.status}>{props.t('status.unavailable')}</p> : null}
             <fieldset style={styles.fieldset} disabled={!editable}>
@@ -414,7 +419,7 @@ export function EmojiSettingsCard(props: EmojiSettingsCardProps) {
                     >
                       <input
                         type="radio"
-                        name="dsh-emoji-mode"
+                        name={id + '-mode'}
                         value={mode}
                         style={styles.modeRadio}
                         checked={selected}
@@ -451,15 +456,15 @@ export function EmojiSettingsCard(props: EmojiSettingsCardProps) {
             <div style={styles.promptField}>
               <label style={styles.promptLabel}>
                 <input type="checkbox" role="switch" checked={state.draft.hideUnmatched} disabled={!editable}
-                  aria-describedby="dsh-emoji-unmatched-help"
+                  aria-describedby={id + '-unmatched-help'}
                   onChange={event => { props.editHideUnmatched(event.currentTarget.checked) }} />
                 {props.t('pack.hideUnmatched')}
               </label>
-              <span id="dsh-emoji-unmatched-help" style={styles.description}>{props.t('pack.hideUnmatched.help')}</span>
+              <span id={id + '-unmatched-help'} style={styles.description}>{props.t('pack.hideUnmatched.help')}</span>
             </div>
             <div style={styles.promptField}>
               <div style={styles.promptHeading}>
-                <label htmlFor="dsh-emoji-custom-prompt" style={styles.promptLabel}>{props.t('prompt.label')}</label>
+                <label htmlFor={id + '-prompt'} style={styles.promptLabel}>{props.t('prompt.label')}</label>
                 {state.draft.customPrompt.length === 0
                   ? (
                     <button
@@ -474,7 +479,7 @@ export function EmojiSettingsCard(props: EmojiSettingsCardProps) {
                   : null}
               </div>
               <textarea
-                id="dsh-emoji-custom-prompt"
+                id={id + '-prompt'}
                 value={state.draft.customPrompt}
                 maxLength={MAX_CUSTOM_PROMPT_LENGTH}
                 disabled={!editable}
@@ -504,6 +509,6 @@ export function EmojiSettingsCard(props: EmojiSettingsCardProps) {
           </div>
         )
         : null}
-    </li>
+    </Root>
   )
 }
