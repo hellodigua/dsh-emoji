@@ -225,6 +225,7 @@ export function apply(ctx: ClientContext): void {
         hooks: { emojiSettings: controller },
         editMode: controller.editMode,
         editDisplaySize: controller.editDisplaySize,
+        editEnabled: controller.editEnabled,
         editCustomPrompt: controller.editCustomPrompt,
         editActivePack: controller.editActivePack,
         uploadPack: controller.uploadPack,

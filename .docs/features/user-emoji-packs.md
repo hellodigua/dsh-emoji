@@ -2,7 +2,7 @@
 
 ## 目标
 
-允许用户在 Web 设置页上传自己的行内表情素材，并复用 dsh-emoji 已发布的 40 个稳定内部 key 与固定 Unicode 映射。v0.2.0 只支持“固定语义、替换图片”，不根据任意文件名自动生成新语义，也不修改 DSH core。
+用户在插件设置中分别选择行内包与独立包、调整尺寸和开关。两者共用 40 个语义，不根据文件名推断情绪。
 
 ## 包格式
 
@@ -10,20 +10,22 @@
 
 ```text
 pack.json
-images/<canonical-key>.png
+images/<filename>
 ```
 
-`pack.json` 固定为 schema 1，并声明语义契约 `keySet: "dsh-emoji-core@1"`，其余字段是 `id`、展示 `name` 和 SemVer `version`。`schemaVersion` 负责 ZIP 技术格式，`keySet` 负责图片语义集合；新上传包缺少或使用未知 `keySet` 时拒绝安装。`id` 只允许小写 ASCII 字母、数字和连字符，并保留 `deepseek` 给内置包。40 个 key 直接来自 `src/catalog.deepseek.ts`，对外规范见 `EMOJI_KEYS.md`；每个 key 必须且只能有一个同名 PNG，不允许额外业务文件。
+固定语义包的 `pack.json` 使用 schema 1，并声明语义契约 `keySet: "dsh-emoji-core@1"`，其余字段是 `id`、展示 `name` 和 SemVer `version`。`schemaVersion` 负责 ZIP 技术格式，`keySet` 负责图片语义集合；新上传包缺少或使用未知 `keySet` 时拒绝安装。`id` 只允许小写 ASCII 字母、数字和连字符，并保留 `deepseek` 给内置包。40 个 key 直接来自 `src/catalog.deepseek.ts`，对外规范见 `EMOJI_KEYS.md`；每个 key 必须且只能有一个同名 PNG，不允许额外业务文件。
+
+UniEmoji 包使用 `schemaVersion: 1`、`keySet: "uniemoji-core@1"`、`uuid`、`author.id`、`id`、三段数字 `version`、多语言 `name`（zh-CN 或 en）、`kind`、`displayMode` 和 `items`。每项声明唯一 `id`、多语言 `name`、唯一 `file`（images/ 下的 PNG 或静态 WebP），可用 `keys` 关联多个语义；未关联的图片只预览。最多 256 张，单边不超过 1024px。`theme` 需覆盖全部语义，`sticker` 可缺图。包内 `defaults` 将语义绑定到已声明该语义的图 ID，否则从候选图中随机选择。包 ID 与 UUID 必须一一对应，同一 UUID 的作者 ID 必须一致。
 
 ## 安装与持久化
 
 1. Client 用 FileReader 读取 ZIP，经 DSH 共享认证通道的 `/api/dsh-emoji-settings/pack-upload` RPC 发送 canonical base64。
 2. `src/packs.ts` 在解压前限制归档、单文件与声明解压体积，并拒绝绝对路径、反斜线、空字节和 `.`/`..` 段。
-3. 解压后校验唯一包根、manifest、完整 key 集、PNG 扩展名、完整解码、宽高和额外文件。
+3. 解压后校验唯一包根、manifest、所声明的语义及文件、扩展名、完整解码、宽高和额外文件。
 4. Host 先写 `$DSH_HOME/emoji-packs/<id>/.install-*`，全部成功后原子 rename 到 `<version>/`；同一个 `id@version` 只允许完全相同的归档幂等重装，内容变化必须升级版本。
 5. 安装目录保存插件生成的 `.dsh-emoji-pack.json`。Host 重启扫描时重新验证其中的 keySet、文件名、MIME、尺寸和大小，损坏或越界 manifest 不进入索引；为避免升级后丢失既有用户包，只在读取旧内部 manifest 时把缺失的 `keySet` 兼容为 `dsh-emoji-core@1`。
 
-Settings 只保存 `activePack` 引用，默认 `deepseek@8`，该内置包在中文设置页显示为“大肥鱼(内置)”。内置包不可移除，因此选中它时不渲染“移除”按钮；用户包被选中时才显示该操作。用户包列表来自文件系统索引，不把图片或 catalog 写进 Profile 配置。配置缺少 `activePack` 时采用 schema 默认值；配置引用已损坏或被外部移除的包时，设置 RPC 和转写链都 fail closed 回退内置包。
+Settings 的 `activePack` 与 `blockPack` 分别保存行内和独立包引用，`inlineEnabled`、`blockEnabled` 分别控制是否启用。默认使用内置“大肥鱼”，大图默认关闭。单包配置选中独立包时保留为仅大图。行内包失效时恢复内置包，独立包失效时关闭大图。
 
 ## 存储目录归属
 
@@ -49,11 +51,11 @@ Settings 只保存 `activePack` 引用，默认 `deepseek@8`，该内置包在�
 
 ## 设置页与并发
 
-- 设置卡片以可水平滚动的单选按钮切换包，并展示表情数量和全部 40 张素材；内置包隐藏技术标识 `deepseek@8`，用户包保留 `id@version` 以区分同名或不同版本。预览固定为一行，超出卡片宽度时水平滚动。
+- 设置卡片以可水平滚动的单选按钮切换包，并展示表情数量和全部素材；内置包隐藏技术标识 `deepseek@8`，用户包保留 `id@version` 以区分同名或不同版本。预览固定为一行，超出卡片宽度时水平滚动。
 - 上传与移除是独立包操作；选择表情包属于普通 Settings 草稿，必须点击保存并携带 revision。
 - Host 将 save/reset/upload/remove 串行化，避免“移除包”和“把它设为 active”并发穿透。
 - Client 在 Settings 保存或包操作期间阻止另一类写操作；跨标签失效在忙碌或有草稿时延后，不覆盖用户编辑。
-- 活动包和内置包不可移除。软移除非活动包后，如果草稿指向该包，草稿恢复为 Host 当前有效设置。
+- 活动包和内置包不可移除。软移除非活动包后，如果草稿指向该包，仅恢复受影响槽位的选择。
 
 ## 远程目录方案（2026-08-13 调研，尚未实现）
 
@@ -102,10 +104,10 @@ Settings 只保存 `activePack` 引用，默认 `deepseek@8`，该内置包在�
 
 - v0.2.0 不支持任意新语义、AI 自动标注、按模型/Agent 绑定或用户输入框选择器。
 - RPC 复用 DSH Connection 配置的缓冲请求体上限（默认 300 MiB）；插件在 base64 解码前把 ZIP 限制为 20 MiB。
-- Host 会完整解码 PNG 以确认文件可用，但不重编码素材；浏览器负责最终呈现。
+- Host 使用 pngjs 解码 PNG，使用 DSH 的 attachments.validateImage 校验 WebP，但不重编码素材；浏览器负责最终呈现。
 - 移除不回收磁盘；未来若增加永久删除，必须先设计可证明的历史引用或明确的破坏性确认流程。
 - 远程目录当前只是设计结论，v0.2.0 仍只支持本地 ZIP 上传；实现时不得演变为 Host 代用户请求任意 URL 的通用下载器。
 
 ## 展示模式
 
-`pack.json` 可选 `displayMode: "inline" | "block"`；省略时为行内。`block` 用于独立成段的大表情，切换到此包后提示词要求表情单独成段，Web 端按独立尺寸渲染。默认 160px，可选 120、200、240px，不影响行内尺寸。图片尺寸和 ZIP 大小限制保持一致。同一 ID 与版本的内容不可更改，调整展示模式时需更新包版本。
+两类包使用 `inline` 或 `block`。顶层段落仅包含一个受控表情时使用大图，默认 160px，可选 120、200、240px；其余位置使用行内图。缺图时保留原字符。关闭的位置始终保留原字符。流式输出确认段落后再写入最终 URL，同一位置不重复抽图。

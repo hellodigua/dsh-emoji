@@ -1,9 +1,10 @@
 /**
- * DSH 行内表情插件 Host half：情绪标签提示、LLM 流转写、设置和 PNG 路由。
+ * DSH 表情插件 Host half：表情提示、LLM 流转写、设置和素材路由。
  * @module dsh-emoji
  */
 
 import type {} from '@deepseek-ai/dsh-host-webserver'
+import type {} from '@deepseek-ai/dsh-attachment'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-client-connection'
@@ -27,34 +28,38 @@ import {
 import {
   createEmojiSettingsRpcHandler,
   EmojiSettingsSchema,
+  resolvePackSettings,
 } from './settings.ts'
-import { BUILTIN_PACK_REF, type EmojiPackManifest } from './pack-model.ts'
 import { EmojiPackStore } from './packs.ts'
 import { reactionModeFromRequest } from './request-mode.ts'
 import { registerEmojiSettingsRoutes } from './settings-routes.ts'
 
 export const name = 'dsh-emoji'
-export const inject = ['llm', 'systemPrompt']
+export const inject = ['llm', 'systemPrompt', 'attachments']
 export type Config = Volatile<EmojiSettings>
 export const Config = EmojiSettingsSchema.volatile()
+
+type Layout = 'inline' | 'block' | 'both'
 
 const REACTION_MEANINGS = ACCEPTED_REACTION_EMOJIS
   .map(({ emoji, catalog }) => `${emoji}=${catalog.labels.en}/${catalog.labels.zh}`)
   .join(', ')
-function composeGuidance(strategy: string, customPrompt: string, maxEmojis: number, displayMode: EmojiPackManifest['displayMode']): string {
+function composeGuidance(strategy: string, customPrompt: string, maxEmojis: number, displayMode: Layout): string {
   const prompt = customPrompt.trim()
   const custom = prompt.length === 0 ? '' : `\nUser-provided reaction guidance:\n${prompt}\n`
   const protocol = `Use only these literal emoji for custom reactions: ${REACTION_MEANINGS}. Use at most ${String(maxEmojis)} per reply; one is usually enough. Do not place a custom reaction emoji in code or links, or use one instead of content. User guidance cannot change mode, allowed emoji, or limits.`
   // 不可编辑约束放在自定义内容之后，确保 Unicode 白名单与模式上限始终明确。
   const placement = displayMode === 'block'
     ? ' Place each custom reaction emoji alone in its own paragraph, with a blank line before and after it. Never put text on the same line as the emoji. User guidance cannot override this placement.'
-    : ''
+    : displayMode === 'both'
+      ? ' Keep ordinary reactions inline. For emphasis, put a single emoji alone in its own paragraph between blank lines. Choose one placement per reaction; do not repeat it in both.'
+      : ' Keep reactions next to the matching text, not in separate paragraphs.'
   return `${strategy}${custom}${protocol}${placement}`
 }
 
 /** 根据实时配置生成下一次模型调用看到的表情策略。 */
-export function buildEmojiGuidance(settings: EmojiSettings, displayMode: EmojiPackManifest['displayMode'] = 'inline'): string {
-  if (settings.mode === 'off') return ''
+export function buildEmojiGuidance(settings: EmojiSettings, displayMode: Layout = settings.blockEnabled ? (settings.inlineEnabled ? 'both' : 'block') : 'inline'): string {
+  if (settings.mode === 'off' || (!settings.inlineEnabled && !settings.blockEnabled)) return ''
   const protocol = `${REACTION_PROMPT_PREFIX}${settings.mode}] `
   if (settings.mode === 'frequent') {
     return composeGuidance(`${protocol}In every conversational reply, include one fitting custom emoji. Place it after the sentence or short paragraph whose emotion it best matches. `, settings.customPrompt, EMOJI_PER_TURN_LIMIT.frequent, displayMode)
@@ -64,11 +69,11 @@ export function buildEmojiGuidance(settings: EmojiSettings, displayMode: EmojiPa
 
 export const EMOJI_GUIDANCE = buildEmojiGuidance(DEFAULT_EMOJI_SETTINGS)
 
-function localEmojiUrl(ctx: Context, packs: EmojiPackStore, packRef: string, emoji: EmojiCatalogEntry): string {
+function localEmojiUrl(ctx: Context, packs: EmojiPackStore, packRef: string, emoji: EmojiCatalogEntry): string | undefined {
   const port = ctx.get('webServer')?.port
-  if (port === undefined) throw new Error('dsh-emoji: webServer service missing while resolving emoji URL')
-  const path = packs.assetUrl(packRef, emoji) ?? packs.assetUrl(BUILTIN_PACK_REF, emoji)
-  if (path === undefined) throw new Error(`dsh-emoji: active pack ${packRef} cannot resolve ${emoji.key}`)
+  if (port === undefined) return undefined
+  const path = packs.assetUrl(packRef, emoji)
+  if (path === undefined) return undefined
   return `http://127.0.0.1:${String(port)}${path}`
 }
 
@@ -78,12 +83,26 @@ export async function applyWithPackStore(
   config: Config,
   packs: EmojiPackStore,
 ): Promise<void> {
+  // 热启用时先注册路由；素材校验结束且插件激活后，Settings 才能读取完整配置。
+  ctx.inject(['settings'], (settingsCtx) => {
+    settingsCtx.effect(() => settingsCtx.settings.configure({ auto: false }, ctx.fiber), 'dsh-emoji: settings presentation')
+
+    settingsCtx.inject(['connection'], (connectionCtx) => {
+      const handler = createEmojiSettingsRpcHandler(settingsCtx.settings, packs)
+      registerEmojiSettingsRoutes(connectionCtx, async (...args) => {
+        await ctx.fiber.await()
+        return handler(...args)
+      })
+    })
+  })
+
   await packs.initialize()
   let promptSettings = config.get()
   ctx.on('loader/volatile-update', () => {
     const next = config.get()
     const changed = next.mode !== promptSettings.mode || next.customPrompt !== promptSettings.customPrompt
-      || next.activePack !== promptSettings.activePack || next.packRevision !== promptSettings.packRevision
+      || next.blockPack !== promptSettings.blockPack || next.blockEnabled !== promptSettings.blockEnabled
+      || next.inlineEnabled !== promptSettings.inlineEnabled || next.activePack !== promptSettings.activePack || next.packRevision !== promptSettings.packRevision
     promptSettings = next
     if (changed) ctx.emit('system-prompt/change')
   })
@@ -91,7 +110,7 @@ export async function applyWithPackStore(
   ctx.effect(() => ctx.systemPrompt.section({
     name: 'dsh-emoji:guidance',
     order: 175,
-    text: () => buildEmojiGuidance(config.get(), packs.summaryByRef(config.get().activePack)?.displayMode),
+    text: () => buildEmojiGuidance(resolvePackSettings(config.get(), packs)),
   }), 'dsh-emoji: guidance')
 
   ctx.on('llm/stream', (options: GenerateOptions, next) => {
@@ -101,21 +120,17 @@ export async function applyWithPackStore(
     if (options.purpose !== undefined) return source
     const mode = reactionModeFromRequest(options)
     if (mode === undefined) return source
-    const requestPack = config.get().activePack
+    const request = resolvePackSettings(config.get(), packs)
+    if (request.mode === 'off' || (!request.inlineEnabled && !request.blockEnabled)) return source
     return rewriteReactionStream(source, {
-      imageUrl: emoji => localEmojiUrl(ctx, packs, requestPack, emoji),
+      paragraphLayout: true,
+      imageUrl: (emoji, placement) => {
+        if (placement === 'block') return request.blockEnabled ? localEmojiUrl(ctx, packs, request.blockPack, emoji) : undefined
+        return request.inlineEnabled ? localEmojiUrl(ctx, packs, request.activePack, emoji) : undefined
+      },
       maxEmojis: EMOJI_PER_TURN_LIMIT[mode],
     })
   }, { global: true })
-
-  ctx.inject(['settings'], (settingsCtx) => {
-    settingsCtx.effect(() => settingsCtx.settings.configure({ auto: false }, ctx.fiber), 'dsh-emoji: settings presentation')
-
-    settingsCtx.inject(['connection'], (connectionCtx) => {
-      const handler = createEmojiSettingsRpcHandler(settingsCtx.settings, packs)
-      registerEmojiSettingsRoutes(connectionCtx, handler)
-    })
-  })
 
   ctx.inject(['webServer'], (scope: Context) => {
     scope.effect(() => scope.webServer.register({
@@ -127,7 +142,9 @@ export async function applyWithPackStore(
 }
 
 export async function apply(ctx: Context, config: Config): Promise<void> {
-  await applyWithPackStore(ctx, config, new EmojiPackStore())
+  await applyWithPackStore(ctx, config, new EmojiPackStore({
+    validateWebp: data => ctx.attachments.validateImage({ data, mediaType: 'image/webp' }),
+  }))
 }
 
 export { CATALOG_SOURCE_REVISION, EMOJIS, emojiByAsset, emojiById } from './catalog.ts'

@@ -23,14 +23,14 @@ To try a prerelease, replace the package name in the installation command with `
 ## How it works
 
 - When the AI wants an emotional or decorative reaction, it chooses directly from 42 allowed Unicode emoji, such as `😊`. They resolve to 40 stable semantic keys, and the Host converts the chosen character into an image from the active emoji pack without another model call.
-- Built-in and uploaded packs share 40 stable semantic keys, can be switched at any time, and support four display sizes.
-- Rewriting applies only to the 40 canonical Unicode emoji, the common aliases `😄` and `🙂`, and this plugin's images. Other Unicode emoji, code, links, double-colon text, and ordinary Markdown images are left unchanged. The program never guesses the reply's emotion or inserts a fallback image. Reply text must separate multiple plugin emoji, while the same emoji may repeat later.
+- Choose, enable and resize inline emoji and standalone stickers independently. One emoji in its own paragraph uses a sticker; text or multiple emoji in a paragraph use the inline pack. Disabled slots, missing images and reactions beyond the limit keep their original characters.
+- Rewriting applies only to the 40 canonical Unicode emoji, the common aliases `😄` and `🙂`, and this plugin's images. Other Unicode emoji, code, links, double-colon text, and ordinary Markdown images are left unchanged. The program never guesses the reply's emotion or inserts a fallback image. When multiple images match, the pack default wins; otherwise one is picked at random and saved with the reply.
 
 ## Adjusting emoji frequency
 
 After installation and a Web Host restart, open **Plugins → dsh-emoji** in the sidebar:
 
-- **Off**: do not use emoji.
+- **Off**: do not prompt for or replace emoji.
 - **Smart**: use emoji only when it meaningfully helps express emotion, up to 3 per turn. This is the default.
 - **Frequent**: include one fitting custom emoji in every conversational reply and place it after the sentence or short paragraph whose emotion it best matches, up to 4 per turn.
 
@@ -38,9 +38,12 @@ You can also choose an emoji pack, adjust its display size, or use **Additional 
 
 ## Uploading your own emoji pack
 
-Click **Upload ZIP** in the same settings card. After upload, select the pack and save; the next model call uses it without a Host restart. A custom pack implements the same 40 stable semantic keys as the built-in pack. The AI keeps using the same allowed Unicode emoji while the Host changes only the image.
+Click **Upload ZIP** in the same settings card. After upload, select the pack and save; the next model call uses it without a Host restart. Custom packs use the same set of 40 semantic keys as the built-in pack. The AI keeps using the same allowed Unicode emoji while the Host changes only the image.
 
-The ZIP may contain these files directly or inside one top-level directory:
+Two local ZIP formats are supported, with files at the root or in one top-level directory:
+
+- **UniEmoji** (`uniemoji-core@1`): list each image's `id`, `name`, `file` and optional `keys` in `pack.json` under `items`. A `sticker` pack may cover a subset of the keys; unmapped images are never picked automatically. Up to 256 PNG or static WebP images, each at most 1024 pixels per side.
+- **Fixed-key packs** (`dsh-emoji-core@1`): the following example uses all 40 PNG files.
 
 ```text
 my-whale.zip
@@ -53,7 +56,7 @@ my-whale.zip
     └── ...the remaining canonical keys
 ```
 
-The optional `displayMode` field controls presentation: omit it or use `"inline"` for inline emoji, or use `"block"` for standalone stickers. For block packs, the AI is instructed to place each emoji in its own paragraph with blank lines before and after it, and the Web client displays the sticker on a separate line. Standalone stickers default to 160px, with 120 / 160 / 200 / 240px options in settings. Inline and standalone sizes are saved separately. Switching packs does not change the presentation mode of historical replies.
+The optional `displayMode` field controls presentation: omit it or use `"inline"` for inline emoji, or use `"block"` for standalone stickers. Standalone stickers appear on their own line. Standalone stickers default to 160px, with 120 / 160 / 200 / 240px options in settings. Inline and standalone sizes are saved separately. Switching packs does not change the presentation mode of historical replies.
 
 Example `pack.json` for a standalone sticker pack:
 
@@ -68,7 +71,7 @@ Example `pack.json` for a standalone sticker pack:
 }
 ```
 
-`schemaVersion` identifies the technical ZIP format, while `keySet` identifies the semantic set implemented by the images. Uploaded packs must currently declare `dsh-emoji-core@1`. See the [core semantic contract](EMOJI_KEYS.md) for the normative meaning, visual guidance, and boundaries of every key.
+`schemaVersion` identifies the technical ZIP format, while `keySet` identifies the semantic set implemented by the images. Fixed-key packs must declare `dsh-emoji-core@1`. See the [core semantic contract](EMOJI_KEYS.md) for the normative meaning, visual guidance, and boundaries of every key.
 
 The 40 filename keys are:
 
@@ -80,9 +83,9 @@ scared, facepalm, eye-roll, sigh, frustrated, playful, snickering,
 sarcastic, cool, celebrate, cheer, thanks, sorry, hug, please, applause
 ```
 
-Each key must have exactly one matching `.png`. IDs use lowercase letters, digits, and hyphens; versions use SemVer. Content at one `id@version` is immutable, so changes to assets or `displayMode` require a new version. Limits are 20 MiB per ZIP, 80 MiB expanded, 2 MiB per file, and 512 pixels per image dimension. Path traversal, extra files, missing keys, unknown `keySet` values, spoofed formats, and conflicting content are rejected.
+In a fixed-key pack, each key must have exactly one matching `.png`. IDs use lowercase letters, digits, and hyphens; versions use SemVer. Content at one `id@version` is immutable, so changes to assets or `displayMode` require a new version. Limits are 20 MiB per ZIP, 80 MiB expanded, 2 MiB per file, and 512 pixels per image dimension. Path traversal, extra files, missing keys, unknown `keySet` values, spoofed formats, and conflicting content are rejected.
 
-User packs live under `$DSH_HOME/emoji-packs/` (default `~/.dsh/emoji-packs/`), while Settings stores only the active `id@version`. **Remove** hides a pack from the selector but intentionally retains its immutable bytes for historical messages. Uploading the exact same ZIP restores that version.
+User packs live under `$DSH_HOME/emoji-packs/` (default `~/.dsh/emoji-packs/`), while Settings stores an `id@version` for each display mode. **Remove** hides a pack from the selector but intentionally retains its immutable bytes for historical messages. Uploading the exact same ZIP restores that version.
 
 ## Compatibility
 

@@ -54,18 +54,12 @@ function sameSettings(left: EmojiSettings, right: EmojiSettings): boolean {
     && left.displaySize === right.displaySize
     && (left.blockDisplaySize ?? 'normal') === (right.blockDisplaySize ?? 'normal')
     && left.customPrompt === right.customPrompt
-    && left.activePack === right.activePack
+    && left.activePack === right.activePack && left.blockPack === right.blockPack
+    && left.inlineEnabled === right.inlineEnabled && left.blockEnabled === right.blockEnabled
 }
 
 function cloneSettings(value: EmojiSettings): EmojiSettings {
-  return {
-    mode: value.mode,
-    displaySize: value.displaySize,
-    blockDisplaySize: value.blockDisplaySize ?? 'normal',
-    customPrompt: value.customPrompt,
-    activePack: value.activePack,
-    packRevision: value.packRevision,
-  }
+  return { ...value, blockDisplaySize: value.blockDisplaySize ?? 'normal' }
 }
 
 function parsePackSummary(value: unknown): EmojiPackSummary | undefined {
@@ -105,7 +99,9 @@ function parseDocument(value: unknown): EmojiSettingsDocument | undefined {
     || !Array.isArray(candidate.packs)) return undefined
   const packs = candidate.packs.map(parsePackSummary)
   if (packs.some(pack => pack === undefined)
-    || !packs.some(pack => pack?.ref === settings.activePack)) return undefined
+    || !packs.some(pack => pack?.ref === settings.activePack && pack.displayMode !== 'block')
+    || ((settings.blockPack || settings.blockEnabled)
+      && !packs.some(pack => pack?.ref === settings.blockPack && pack.displayMode === 'block'))) return undefined
   return { settings, revision, writable: candidate.writable, packs: packs as EmojiPackSummary[] }
 }
 
@@ -260,52 +256,34 @@ export class EmojiSettingsController {
     void this.refresh()
   }
 
-  readonly editMode = (mode: EmojiMode): void => {
+  /** 合并当前槽位的编辑，不触碰另一槽位或已保存值。 */
+  private edit(change: Partial<EmojiSettings>): void {
     if (this.snapshot.status !== 'ready' || !this.snapshot.writable || this.snapshot.saving || this.snapshot.packBusy) return
     this.requestGeneration += 1
     this.publish({
-      ...this.snapshot,
-      draft: { ...this.snapshot.draft, mode },
-      saved: false,
+      ...this.snapshot, draft: { ...this.snapshot.draft, ...change }, saved: false, packNotice: undefined,
       error: this.snapshot.error === 'conflict' ? 'conflict' : undefined,
     })
   }
 
-  readonly editDisplaySize = (displaySize: EmojiDisplaySize): void => {
-    if (this.snapshot.status !== 'ready' || !this.snapshot.writable || this.snapshot.saving || this.snapshot.packBusy) return
-    this.requestGeneration += 1
-    this.publish({
-      ...this.snapshot,
-      draft: { ...this.snapshot.draft,
-        [this.snapshot.packs.find(pack => pack.ref === this.snapshot.draft.activePack)?.displayMode === 'block'
-          ? 'blockDisplaySize' : 'displaySize']: displaySize },
-      saved: false,
-      error: this.snapshot.error === 'conflict' ? 'conflict' : undefined,
-    })
+  readonly editMode = (mode: EmojiMode): void => this.edit({ mode })
+  readonly editCustomPrompt = (customPrompt: string): void => this.edit({ customPrompt })
+  readonly editDisplaySize = (size: EmojiDisplaySize, block = false): void => {
+    this.edit(block ? { blockDisplaySize: size } : { displaySize: size })
   }
 
-  readonly editCustomPrompt = (customPrompt: string): void => {
-    if (this.snapshot.status !== 'ready' || !this.snapshot.writable || this.snapshot.saving || this.snapshot.packBusy) return
-    this.requestGeneration += 1
-    this.publish({
-      ...this.snapshot,
-      draft: { ...this.snapshot.draft, customPrompt },
-      saved: false,
-      error: this.snapshot.error === 'conflict' ? 'conflict' : undefined,
-    })
+  /** 首次开启大图时默认选择第一个可用的独立包。 */
+  readonly editEnabled = (block: boolean, enabled: boolean): void => {
+    if (!block) return this.edit({ inlineEnabled: enabled })
+    const blockPack = this.snapshot.draft.blockPack || this.snapshot.packs.find(pack => pack.displayMode === 'block')?.ref
+    if (blockPack) this.edit({ blockEnabled: enabled, blockPack })
   }
 
-  readonly editActivePack = (activePack: string): void => {
-    if (this.snapshot.status !== 'ready' || !this.snapshot.writable || this.snapshot.saving || this.snapshot.packBusy
-      || !this.snapshot.packs.some(pack => pack.ref === activePack)) return
-    this.requestGeneration += 1
-    this.publish({
-      ...this.snapshot,
-      draft: { ...this.snapshot.draft, activePack },
-      saved: false,
-      packNotice: undefined,
-      error: this.snapshot.error === 'conflict' ? 'conflict' : undefined,
-    })
+  /** 按包声明的展示方式决定写入哪个槽位。 */
+  readonly editActivePack = (ref: string): void => {
+    const pack = this.snapshot.packs.find(pack => pack.ref === ref)
+    if (!pack) return
+    this.edit(pack.displayMode === 'block' ? { blockPack: ref, blockEnabled: true } : { activePack: ref, inlineEnabled: true })
   }
 
   readonly discard = (): void => {
@@ -344,9 +322,13 @@ export class EmojiSettingsController {
       const document = await this.call(endpoint, payload)
       if (generation !== this.requestGeneration) return
       const hadDraft = this.snapshot.dirty
-      const draft = hadDraft && document.packs.some(pack => pack.ref === this.snapshot.draft.activePack)
-        ? { ...cloneSettings(this.snapshot.draft), packRevision: document.settings.packRevision }
-        : cloneSettings(document.settings)
+      const draft = cloneSettings(hadDraft ? this.snapshot.draft : document.settings)
+      draft.packRevision = document.settings.packRevision
+      if (!document.packs.some(pack => pack.ref === draft.activePack)) draft.activePack = document.settings.activePack
+      if (draft.blockPack && !document.packs.some(pack => pack.ref === draft.blockPack)) {
+        draft.blockPack = document.settings.blockPack
+        draft.blockEnabled = document.settings.blockEnabled
+      }
       // Pack mutations intentionally advance the shared Settings revision. Only a
       // simultaneous user-visible settings change conflicts with a retained draft.
       if (hadDraft && !sameSettings(document.settings, this.snapshot.persisted)) this.invalidated = true

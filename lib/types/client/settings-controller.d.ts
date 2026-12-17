@@ -39,10 +39,15 @@ export declare class EmojiSettingsController {
     refresh(): Promise<void>;
     /** 收到 Host 文档变更事件；有未保存编辑时先保留草稿。 */
     readonly invalidate: () => void;
+    /** 合并当前槽位的编辑，不触碰另一槽位或已保存值。 */
+    private edit;
     readonly editMode: (mode: EmojiMode) => void;
-    readonly editDisplaySize: (displaySize: EmojiDisplaySize) => void;
     readonly editCustomPrompt: (customPrompt: string) => void;
-    readonly editActivePack: (activePack: string) => void;
+    readonly editDisplaySize: (size: EmojiDisplaySize, block?: boolean) => void;
+    /** 首次开启大图时默认选择第一个可用的独立包。 */
+    readonly editEnabled: (block: boolean, enabled: boolean) => void;
+    /** 按包声明的展示方式决定写入哪个槽位。 */
+    readonly editActivePack: (ref: string) => void;
     readonly discard: () => void;
     readonly save: () => void;
     readonly reset: () => void;

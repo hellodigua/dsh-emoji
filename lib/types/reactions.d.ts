@@ -10,7 +10,8 @@ export interface ReactionEmojiRewriteResult {
 }
 /** LLM 流转写所需的当前策略与素材 URL 解析器。 */
 export interface ReactionStreamRewriteOptions {
-    readonly imageUrl: (emoji: EmojiCatalogEntry) => string;
+    readonly imageUrl: (emoji: EmojiCatalogEntry, placement: 'inline' | 'block') => string | undefined;
+    readonly paragraphLayout?: boolean;
     readonly maxEmojis?: number;
 }
 /**

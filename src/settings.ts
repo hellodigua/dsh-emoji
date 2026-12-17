@@ -45,7 +45,10 @@ export const EmojiSettingsSchema: z<EmojiSettings> = z.object({
   activePack: z.string()
     .pattern(EMOJI_PACK_REF_PATTERN)
     .default(BUILTIN_PACK_REF)
-    .description('The immutable emoji pack reference used for new responses.'),
+    .description('The inline emoji pack for new responses.'),
+  inlineEnabled: z.boolean().default(true),
+  blockEnabled: z.boolean().default(false),
+  blockPack: z.union(['', z.string().pattern(EMOJI_PACK_REF_PATTERN)]).default(''),
   packRevision: z.natural()
     .default(0)
     .description('Internal emoji-pack catalog generation used for client invalidation.'),
@@ -93,6 +96,19 @@ function rejected(error: unknown): RpcResult<never> {
   }
 }
 
+/** 将单包配置按展示方式归位；丢失独立包时关闭该槽，避免借用行内图。 */
+export function resolvePackSettings(value: EmojiSettings, packs: EmojiPackStore): EmojiSettings {
+  const mode = packs.displayMode(value.activePack)
+  if (mode === 'block' && !value.blockPack) {
+    return { ...value, activePack: BUILTIN_PACK_REF, inlineEnabled: false, blockPack: value.activePack, blockEnabled: true }
+  }
+  const blockPack = packs.displayMode(value.blockPack) === 'block' ? value.blockPack : ''
+  return {
+    ...value, activePack: mode === 'inline' ? value.activePack : DEFAULT_EMOJI_SETTINGS.activePack,
+    blockPack, blockEnabled: !!blockPack && value.blockEnabled,
+  }
+}
+
 /** 读取当前有效值与并发写 revision，供插件设置页使用。 */
 export function describeEmojiSettings(
   settings: EmojiSettingsStore,
@@ -103,11 +119,8 @@ export function describeEmojiSettings(
   if (descriptor === undefined) throw new Error('dsh-emoji settings namespace is not registered')
   const value = parseEmojiSettings(descriptor.value)
   if (value === undefined) throw new Error('dsh-emoji settings provider returned an invalid value')
-  const effective = packs.has(value.activePack)
-    ? value
-    : { ...value, activePack: DEFAULT_EMOJI_SETTINGS.activePack }
   return {
-    settings: effective,
+    settings: resolvePackSettings(value, packs),
     revision: descriptor.revision,
     writable: settings.writable,
     packs: packs.list(),
@@ -157,8 +170,9 @@ export function createEmojiSettingsRpcHandler(
           if (next === undefined || expectedRevision === undefined) {
             return badRequest('Emoji settings or revision are invalid.')
           }
-          if (!packs.has(next.activePack)) {
-            throw new EmojiPackError('pack-not-found', `Pack ${next.activePack} is not installed.`)
+          if (packs.displayMode(next.activePack) !== 'inline'
+            || ((next.blockEnabled || next.blockPack) && packs.displayMode(next.blockPack) !== 'block')) {
+            throw new EmojiPackError('pack-not-found', 'Select an installed pack for each enabled display mode.')
           }
           const current = describeEmojiSettings(settings, packs)
           const sanitized = { ...next, packRevision: current.settings.packRevision }
@@ -195,7 +209,8 @@ export function createEmojiSettingsRpcHandler(
           const packRef = (payload as { packRef?: unknown }).packRef
           if (typeof packRef !== 'string') return badRequest('The emoji pack reference is invalid.')
           const document = describeEmojiSettings(settings, packs)
-          await packs.remove(packRef, document.settings.activePack)
+          const { activePack, blockPack, blockEnabled, inlineEnabled } = document.settings
+          await packs.remove(packRef, inlineEnabled ? activePack : '', blockEnabled ? blockPack : '')
           return { ok: true, value: await bumpPackRevision() }
         }
 

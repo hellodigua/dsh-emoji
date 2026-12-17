@@ -25,7 +25,8 @@ export interface ReactionEmojiRewriteResult {
 
 /** LLM 流转写所需的当前策略与素材 URL 解析器。 */
 export interface ReactionStreamRewriteOptions {
-  readonly imageUrl: (emoji: EmojiCatalogEntry) => string
+  readonly imageUrl: (emoji: EmojiCatalogEntry, placement: 'inline' | 'block') => string | undefined
+  readonly paragraphLayout?: boolean
   readonly maxEmojis?: number
 }
 
@@ -72,13 +73,29 @@ function directEmojiImageAt(text: string, index: number): DirectEmojiImage | und
   } catch {
     return { end: imageEnd + 1 }
   }
-  const emoji = emojiByAssetFile.get(file)
+  const emoji = catalogEmojiByUnicode(text.slice(index + 2, destinationStart))
+    ?? emojiByAssetFile.get(file)
     ?? emojiByAssetFile.get(file.replaceAll('_', '-'))
   return { end: imageEnd + 1, emoji }
 }
 
-function markdownImage(emoji: EmojiCatalogEntry, imageUrl: (emoji: EmojiCatalogEntry) => string): string {
-  return `![${canonicalReactionEmoji(emoji)}](${imageUrl(emoji)})`
+/** 只把顶层独占一段的单个表情交给大图槽；列表、引用和同段换行仍用行内。 */
+function standaloneReactions(text: string, root: MarkdownNode, streaming: boolean): { positions: Set<number>; pending?: number } {
+  const positions = new Set<number>()
+  for (const paragraph of root.children ?? []) {
+    const start = paragraph.position?.start.offset
+    const end = paragraph.position?.end.offset
+    if (paragraph.type !== 'paragraph' || start === undefined || end === undefined) continue
+    const raw = text.slice(start, end).trimEnd()
+    const direct = directEmojiImageAt(raw, 0)
+    if (!catalogEmojiByUnicode(raw) && !(direct?.emoji && direct.end === raw.length)) continue
+    if (streaming && !text.slice(end).trim()) {
+      // 只有段末空行已完整收到，才可在 block-end 之前提交大图。
+      if (!/(?:\r?\n)[ \t]*\r?\n/u.test(text.slice(end))) return { positions, pending: start }
+    }
+    positions.add(start)
+  }
+  return { positions }
 }
 
 function isEscaped(text: string, index: number): boolean {
@@ -112,7 +129,7 @@ const protectedMarkdownTypes = new Set([
 ])
 
 /** 使用 CommonMark AST 的真实节点边界，避免把普通方括号或段落缩进误判为链接/代码。 */
-function markdownProtectedRanges(text: string): ProtectedRange[] {
+function markdownProtectedRanges(text: string, root: MarkdownNode = fromMarkdown(text)): ProtectedRange[] {
   const ranges: ProtectedRange[] = []
   const visit = (node: MarkdownNode): void => {
     const start = node.position?.start.offset
@@ -128,7 +145,7 @@ function markdownProtectedRanges(text: string): ProtectedRange[] {
     }
     for (const child of node.children ?? []) visit(child)
   }
-  visit(fromMarkdown(text) as MarkdownNode)
+  visit(root)
   ranges.sort((left, right) => left.start - right.start || left.end - right.end)
 
   const merged: ProtectedRange[] = []
@@ -161,8 +178,10 @@ function graphemesByStart(text: string): ReadonlyMap<number, string> {
 function rewritePlainText(
   text: string,
   state: ReactionRewriteState,
-  imageUrl: (emoji: EmojiCatalogEntry) => string,
+  imageUrl: ReactionStreamRewriteOptions['imageUrl'],
   protectedRanges: readonly ProtectedRange[],
+  standalone?: ReadonlySet<number>,
+  cache?: Map<string, string | undefined>,
 ): string {
   let output = ''
   let rangeIndex = 0
@@ -181,22 +200,6 @@ function rewritePlainText(
     }
 
     const directImage = isEscaped(text, index) ? undefined : directEmojiImageAt(text, index)
-    if (directImage !== undefined) {
-      if (state.count < state.limit
-        && state.hasMeaningfulTextSinceEmoji
-        && directImage.emoji !== undefined) {
-        state.count += 1
-        state.hasMeaningfulTextSinceEmoji = false
-        output += markdownImage(directImage.emoji, imageUrl)
-        removedInlineEmoji = false
-      } else {
-        output = output.replace(/[ \t]+$/u, '')
-        removedInlineEmoji = true
-      }
-      index = directImage.end
-      continue
-    }
-
     const rawUrlEnd = isEscaped(text, index) ? undefined : rawUrlEndAt(text, index)
     if (rawUrlEnd !== undefined) {
       const rawUrl = text.slice(index, rawUrlEnd)
@@ -207,20 +210,33 @@ function rewritePlainText(
       continue
     }
 
-    // 按完整 grapheme cluster 匹配，避免把 👍🏽 误拆成受控 👍 与残留肤色修饰符。
+    // 完整字素匹配，避免拆开肤色、变体和 ZWJ 序列。
     const grapheme = graphemes.get(index) ?? text[index] ?? ''
-    const emoji = isEscaped(text, index) ? undefined : catalogEmojiByUnicode(grapheme)
-    if (emoji !== undefined) {
-      if (state.count < state.limit && state.hasMeaningfulTextSinceEmoji) {
+    const emoji = directImage ? directImage.emoji : isEscaped(text, index) ? undefined : catalogEmojiByUnicode(grapheme)
+    if (emoji || directImage) {
+      const placement = standalone?.has(index) ? 'block' : 'inline'
+      const allowed = state.count < state.limit && (standalone !== undefined || state.hasMeaningfulTextSinceEmoji)
+      let url: string | undefined
+      if (emoji && allowed) {
+        const key = `${index}:${placement}:${emoji.key}`
+        if (!cache || !cache.has(key)) {
+          url = imageUrl(emoji, placement)
+          cache?.set(key, url)
+        } else url = cache.get(key)
+      }
+      if (emoji && url) {
         state.count += 1
         state.hasMeaningfulTextSinceEmoji = false
-        output += markdownImage(emoji, imageUrl)
+        output += `![${canonicalReactionEmoji(emoji)}](${url})`
+        removedInlineEmoji = false
+      } else if (emoji && standalone) {
+        output += directImage ? canonicalReactionEmoji(emoji) : grapheme
         removedInlineEmoji = false
       } else {
         output = output.replace(/[ \t]+$/u, '')
         removedInlineEmoji = true
       }
-      index += grapheme.length
+      index = directImage?.end ?? index + grapheme.length
       continue
     }
 
@@ -236,14 +252,6 @@ function rewritePlainText(
     index += grapheme.length
   }
   return output
-}
-
-function rewriteReactionText(
-  text: string,
-  state: ReactionRewriteState,
-  imageUrl: (emoji: EmojiCatalogEntry) => string,
-): string {
-  return rewritePlainText(text, state, imageUrl, markdownProtectedRanges(text))
 }
 
 function cloneRewriteState(state: ReactionRewriteState): ReactionRewriteState {
@@ -262,10 +270,18 @@ interface RewrittenTextWithState {
 function rewriteTextFromState(
   text: string,
   initialState: ReactionRewriteState,
-  imageUrl: (emoji: EmojiCatalogEntry) => string,
+  options: ReactionStreamRewriteOptions,
+  cache: Map<string, string | undefined>,
+  streaming = false,
 ): RewrittenTextWithState {
   const state = cloneRewriteState(initialState)
-  return { text: rewriteReactionText(text, state, imageUrl), state }
+  const root = fromMarkdown(text)
+  const ranges = markdownProtectedRanges(text, root)
+  const paragraphs = options.paragraphLayout ? standaloneReactions(text, root, streaming) : undefined
+  const end = streaming ? Math.min(stableReactionPrefixEnd(text, ranges), paragraphs?.pending ?? text.length) : text.length
+  const stable = text.slice(0, end)
+  const protectedRanges = end === text.length ? ranges : markdownProtectedRanges(stable)
+  return { text: rewritePlainText(stable, state, options.imageUrl, protectedRanges, paragraphs?.positions, cache), state }
 }
 
 function rangeContaining(
@@ -544,7 +560,7 @@ function incompleteImageStart(
  * 末尾可能继续吸收 VS、肤色或 ZWJ 的 grapheme，以及 Markdown 语境仍未决的
  * 受控表情都留在 Host；它们不会以原生 emoji 短暂出现在页面上。
  */
-function stableReactionPrefixEnd(text: string): number {
+function stableReactionPrefixEnd(text: string, protectedRanges: readonly ProtectedRange[]): number {
   const graphemes = [...graphemeSegmenter.segment(text)]
   const last = graphemes.at(-1)
   if (last === undefined) return 0
@@ -554,7 +570,6 @@ function stableReactionPrefixEnd(text: string): number {
   while (stableEnd > 0 && /[ \t]/u.test(text[stableEnd - 1] ?? '')) stableEnd -= 1
   if (stableEnd === 0) return 0
 
-  const protectedRanges = markdownProtectedRanges(text)
   const directRanges = directEmojiImageRanges(text)
   const urlRanges = rawUrlRanges(text)
   const settledRanges = [...protectedRanges, ...directRanges, ...urlRanges]
@@ -599,7 +614,7 @@ export function rewriteReactionEmojiWithLimit(
     limit: Math.max(0, maxEmojis),
     hasMeaningfulTextSinceEmoji: initialEmojiCount === 0,
   }
-  const textWithEmoji = rewriteReactionText(text, state, imageUrl)
+  const textWithEmoji = rewritePlainText(text, state, imageUrl, markdownProtectedRanges(text))
   return { text: textWithEmoji, emojiCount: state.count }
 }
 
@@ -611,6 +626,7 @@ export function reactionModeFromPrompt(system: string | undefined): EmojiMode | 
 }
 
 interface StreamingTextBlock {
+  readonly choices: Map<string, string | undefined>
   rawText: string
   emittedText: string
   readonly initialState: ReactionRewriteState
@@ -634,6 +650,7 @@ export async function* rewriteReactionStream(
     let block = textBlocks.get(index)
     if (block !== undefined) return block
     block = {
+      choices: new Map(),
       rawText: '',
       emittedText: '',
       initialState: cloneRewriteState(state),
@@ -654,12 +671,7 @@ export async function* rewriteReactionStream(
       block.rawText += chunk.text
       if (block.diverged) continue
 
-      const stableEnd = stableReactionPrefixEnd(block.rawText)
-      const rewritten = rewriteTextFromState(
-        block.rawText.slice(0, stableEnd),
-        block.initialState,
-        options.imageUrl,
-      ).text
+      const rewritten = rewriteTextFromState(block.rawText, block.initialState, options, block.choices, true).text
       // append-only 流无法撤回已发出的内容；出现不一致时停止增量输出，由 block-end 校正。
       if (!rewritten.startsWith(block.emittedText)) {
         block.diverged = true
@@ -672,7 +684,7 @@ export async function* rewriteReactionStream(
     }
     if (chunk.type === 'block-end' && chunk.block.type === 'text') {
       const block = openTextBlock(chunk.index)
-      const rewritten = rewriteTextFromState(chunk.block.text, block.initialState, options.imageUrl)
+      const rewritten = rewriteTextFromState(chunk.block.text, block.initialState, options, block.choices)
       state = rewritten.state
 
       // 把待决尾部先作为合法 delta 发出，让流式累计文本与最终 block 保持一致。
@@ -690,7 +702,7 @@ export async function* rewriteReactionStream(
     if (chunk.type === 'finish' && textBlocks.size > 0) {
       // error/aborted 或 delta-only provider 可能没有 block-end；结束前仍不能泄漏待决原生表情。
       for (const [index, block] of textBlocks) {
-        const rewritten = rewriteTextFromState(block.rawText, block.initialState, options.imageUrl)
+        const rewritten = rewriteTextFromState(block.rawText, block.initialState, options, block.choices)
         state = rewritten.state
         if (!block.diverged && rewritten.text.startsWith(block.emittedText)) {
           const delta = rewritten.text.slice(block.emittedText.length)

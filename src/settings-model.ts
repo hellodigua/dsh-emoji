@@ -43,6 +43,9 @@ export interface EmojiSettings {
   blockDisplaySize?: EmojiDisplaySize
   customPrompt: string
   activePack: string
+  inlineEnabled: boolean
+  blockEnabled: boolean
+  blockPack: string
   /** 包目录变更代际，仅用于跨标签失效；不参与 AI 策略。 */
   packRevision: number
 }
@@ -54,6 +57,9 @@ export const DEFAULT_EMOJI_SETTINGS: Readonly<EmojiSettings> = Object.freeze({
   blockDisplaySize: 'normal',
   customPrompt: DEFAULT_CUSTOM_PROMPT,
   activePack: BUILTIN_PACK_REF,
+  inlineEnabled: true,
+  blockEnabled: false,
+  blockPack: '',
   packRevision: 0,
 })
 
@@ -98,6 +104,9 @@ export function parseEmojiSettings(value: unknown): EmojiSettings | undefined {
     || typeof candidate.customPrompt !== 'string'
     || candidate.customPrompt.length > MAX_CUSTOM_PROMPT_LENGTH
     || !isEmojiPackRef(candidate.activePack)
+    || (candidate.inlineEnabled !== undefined && typeof candidate.inlineEnabled !== 'boolean')
+    || (candidate.blockEnabled !== undefined && typeof candidate.blockEnabled !== 'boolean')
+    || (candidate.blockPack !== undefined && candidate.blockPack !== '' && !isEmojiPackRef(candidate.blockPack))
     || parseRevision(candidate.packRevision) === undefined) return undefined
   return {
     mode: candidate.mode,
@@ -105,6 +114,9 @@ export function parseEmojiSettings(value: unknown): EmojiSettings | undefined {
     blockDisplaySize: candidate.blockDisplaySize ?? 'normal',
     customPrompt: candidate.customPrompt,
     activePack: candidate.activePack,
+    inlineEnabled: candidate.inlineEnabled ?? true,
+    blockEnabled: candidate.blockEnabled ?? false,
+    blockPack: typeof candidate.blockPack === 'string' ? candidate.blockPack : '',
     packRevision: Number(candidate.packRevision),
   }
 }
