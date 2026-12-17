@@ -51,10 +51,11 @@ afterEach(async () => {
   packRoot = undefined
 })
 
-async function setup(options?: { settings?: boolean }): Promise<{ ctx: Context; adapter: TextAdapter; packs: EmojiPackStore; fiber: Fiber }> {
+async function setup(options?: { settings?: boolean; scanning?: Promise<void> }): Promise<{ ctx: Context; adapter: TextAdapter; packs: EmojiPackStore; fiber: Fiber }> {
   const adapter = new TextAdapter()
   packRoot = await mkdtemp(join(tmpdir(), 'dsh-emoji-packs-'))
   const packs = new EmojiPackStore({ root: packRoot })
+  if (options?.scanning) vi.spyOn(packs, 'initialize').mockReturnValueOnce(options.scanning)
   const fixture = await configurationFixture({
     settings: options?.settings === true,
     plugin: { Config, inject: ['llm', 'systemPrompt'], apply: (ctx: Context, config: Config) => applyWithPackStore(ctx, config, packs) },
@@ -67,6 +68,7 @@ async function setup(options?: { settings?: boolean }): Promise<{ ctx: Context; 
       ctx.inject(['llm'], child => { child.llm.registerAdapter(['test'], adapter) })
       ctx.plugin(HttpServer, { host: '127.0.0.1', port: 0 })
       ctx.plugin(Connection)
+      context = ctx
     },
   })
   context = fixture.ctx
@@ -105,6 +107,29 @@ async function modelText(ctx: Context, legacy = false): Promise<string> {
 }
 
 describe('real Cordis service composition', () => {
+  it('素材仍在扫描时的设置请求等待就绪，避免热启用返回 404 或空列表', async () => {
+    const scan = Promise.withResolvers<void>()
+    const starting = setup({ settings: true, scanning: scan.promise })
+    try {
+      await vi.waitFor(() => expect(context?.get('connection')).toBeDefined())
+      const connection = context!.connection
+      const shared = connection.createSharedFetchHandler('/api')
+      const read = shared.fetch(new Request('http://localhost/api/dsh-emoji-settings/get', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId: 'early', method: 'dsh-emoji-settings/get', payload: {} }),
+      }), connection.browserPeer)
+      const returned = vi.fn()
+      void read.then(returned)
+      await new Promise(resolve => setImmediate(resolve))
+      expect(returned).not.toHaveBeenCalled()
+      scan.resolve()
+      expect((await (await read).json()).result).toMatchObject({ ok: true, value: { packs: [{ builtIn: true }] } })
+    } finally {
+      scan.resolve()
+      await starting
+    }
+  })
+
   it('卸载时移除共享 API 路由和设置命名空间', async () => {
     const { ctx, fiber } = await setup({ settings: true })
     const shared = ctx.connection.createSharedFetchHandler('/api')
@@ -246,21 +271,31 @@ describe('real Cordis service composition', () => {
   })
 })
 
-
-it('switches block guidance and preserves the layout marker in final streamed output', async () => {
-  const { ctx, packs } = await setup({ settings: true })
+it('keeps an existing standalone selection, adds inline independently, and can turn both off', async () => {
+  const { ctx, packs, adapter } = await setup({ settings: true })
   await packs.installArchive(await customPackArchive('block'))
   await ctx.settings.update(EMOJI_SETTINGS_NS, { activePack: 'custom-blue@1.0.0' })
   await vi.waitFor(async () => {
     expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain('alone in its own paragraph')
   })
+  expect(await modelText(ctx)).toBe('你好 😊')
+  adapter.text = '你好 😊\n\n😊'
   const text = await modelText(ctx)
   const url = /!\[😊\]\(([^)]+)\)/.exec(text)?.[1]
   expect(url).toMatch(/#dsh-emoji-block$/)
   expect((await fetch(String(url), ownerRequest)).status).toBe(200)
-  await ctx.settings.update(EMOJI_SETTINGS_NS, { activePack: DEFAULT_EMOJI_SETTINGS.activePack })
+  await ctx.settings.update(EMOJI_SETTINGS_NS, {
+    activePack: DEFAULT_EMOJI_SETTINGS.activePack, inlineEnabled: true, blockPack: 'custom-blue@1.0.0', blockEnabled: true,
+  })
+  await vi.waitFor(async () => expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain('For emphasis'))
+  expect(await modelText(ctx)).toMatch(/你好 !\[😊\].*deepseek.*\n\n!\[😊\].*custom-blue.*#dsh-emoji-block\)/)
+  await ctx.settings.update(EMOJI_SETTINGS_NS, { blockEnabled: false })
   await vi.waitFor(async () => {
     expect(renderPrompt(await ctx.systemPrompt.assemble())).not.toContain('alone in its own paragraph')
   })
   expect(await modelText(ctx)).not.toContain('#dsh-emoji-block')
+  expect(await modelText(ctx)).toMatch(/deepseek.*\n\n😊$/)
+  await ctx.settings.update(EMOJI_SETTINGS_NS, { inlineEnabled: false })
+  await vi.waitFor(async () => expect(renderPrompt(await ctx.systemPrompt.assemble())).not.toContain('dsh-inline-reaction:mode='))
+  expect(await modelText(ctx)).toBe(adapter.text)
 })

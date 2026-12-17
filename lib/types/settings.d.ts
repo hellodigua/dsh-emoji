@@ -10,6 +10,8 @@ export type EmojiSettingsStore = Pick<SettingsForms, 'describe' | 'replace' | 'w
 export type EmojiSettingsRpcHandler = (endpoint: string, payload: unknown, signal: AbortSignal) => ReturnType<ConnectionRpcHandler>;
 /** Loader 配置与 Settings 服务共用同一份运行时校验。 */
 export declare const EmojiSettingsSchema: z<EmojiSettings>;
+/** 将单包配置按展示方式归位；丢失独立包时关闭该槽，避免借用行内图。 */
+export declare function resolvePackSettings(value: EmojiSettings, packs: EmojiPackStore): EmojiSettings;
 /** 读取当前有效值与并发写 revision，供插件设置页使用。 */
 export declare function describeEmojiSettings(settings: EmojiSettingsStore, packs?: EmojiPackStore): EmojiSettingsDocument;
 /**

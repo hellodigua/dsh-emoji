@@ -1,17 +1,17 @@
 /**
- * DSH 行内表情插件 Host half：情绪标签提示、LLM 流转写、设置和 PNG 路由。
+ * DSH 表情插件 Host half：表情提示、LLM 流转写、设置和素材路由。
  * @module dsh-emoji
  */
 import type { Context, Volatile } from '@deepseek-ai/cordis';
 import { type EmojiSettings } from './settings-model.ts';
-import { type EmojiPackManifest } from './pack-model.ts';
 import { EmojiPackStore } from './packs.ts';
 export declare const name = "dsh-emoji";
 export declare const inject: string[];
 export type Config = Volatile<EmojiSettings>;
 export declare const Config: import("@deepseek-ai/schemastery").default<NoInfer<EmojiSettings>, NoInfer<EmojiSettings>, "volatile">;
+type Layout = 'inline' | 'block' | 'both';
 /** 根据实时配置生成下一次模型调用看到的表情策略。 */
-export declare function buildEmojiGuidance(settings: EmojiSettings, displayMode?: EmojiPackManifest['displayMode']): string;
+export declare function buildEmojiGuidance(settings: EmojiSettings, displayMode?: Layout): string;
 export declare const EMOJI_GUIDANCE: string;
 /** 挂载动态提示词、LLM 流转写、持久化设置 RPC 和静态素材路由。 */
 export declare function applyWithPackStore(ctx: Context, config: Config, packs: EmojiPackStore): Promise<void>;

@@ -1,6 +1,6 @@
 # 项目介绍
 
-`dsh-emoji` 是一个独立的 DeepSeek Harness Profile Bundle，为 Web Assistant 回复提供受控 Unicode 表情选择、LLM 流确定性转写、PNG 路由、行内展示和实时频率配置。当前运行时内置 40 张透明蓝色正面鲸鱼表情，不修改 DSH core，也不实现用户输入选择器或 TUI 渲染。
+`dsh-emoji` 是一个独立的 DeepSeek Harness Profile Bundle，为 Web Assistant 回复提供受控 Unicode 表情选择、LLM 流确定性转写、PNG / WebP 素材路由、行内表情、独立大图和实时频率配置。当前运行时内置 40 张透明蓝色正面鲸鱼表情，不修改 DSH core，也不实现用户输入选择器或 TUI 渲染。
 
 # 技术栈
 
@@ -13,14 +13,14 @@
 
 - system prompt 使用英文技术默认值，以紧凑的 `Unicode=English/中文` 目录提供 42 个合法输入字符，对应 40 个核心语义 key；模型不接触内部 key，也不注册表情 Function Call。
 - Host 用 global `llm/stream` 监听跨过运行时 scope，根据请求内模式标记在安全的 `text-delta` 边界增量转写受控 Unicode 表情，并让最终 text block 与累计增量保持一致，不触发第二次模型调用。
-- `/api/dsh-emoji/assets/` 按运行时表情包索引白名单提供 PNG，内置包仍来自发布产物。
-- v0.2.0 支持从设置页上传实现 `dsh-emoji-core@1` 中 40 个稳定 key 的 PNG ZIP 表情包，按不可变 `id@version` 保存到 `$DSH_HOME/emoji-packs/`，并可预览、启用和软移除；新上传包必须声明 `keySet`。
-- `./client` 注入可释放样式，把插件图片显示为小、正常、偏大、大四档行内尺寸；默认“正常”为 `1.5em`。
+- `/api/dsh-emoji/assets/` 按运行时表情包索引白名单提供 PNG 和静态 WebP，内置包仍来自发布产物。
+- 设置页接受固定语义包 `dsh-emoji-core@1` 和 UniEmoji 包 `uniemoji-core@1`，按不可变 `id@version` 保存到 `$DSH_HOME/emoji-packs/`，支持预览、按位置启用和软移除。
+- `./client` 注入可释放样式，把插件图片显示为小、正常、偏大、大四档行内尺寸；默认“正常”为 `1.5em`。独立大图使用另一组尺寸，默认 160px。
 - 「插件 → dsh-emoji」详情页完整支持 DSH 的中文和英文界面，横向提供关闭、智能、高频三档策略，以及默认留空、最多 4000 字符的附加提示词；空白时明确说明内置规则仍生效，并可一键填入本地化示例继续修改。
 - Loader Config 是配置事实来源，SettingsForms 投影 `dsh-emoji` 配置条目，由 ConfigEditor 持久化到当前 Profile 的 `cordis.patch.yml`；共享 `/api` 下的认证 RPC 只读写本插件配置。
 - Host RPC 返回稳定错误码与英文 canonical message；Client controller 把错误收敛为有限状态，设置卡片再按当前 DSH locale 显示。
 - system prompt 随设置实时更新；请求内的模式标记决定该次流是否转写。
-- 智能模式允许零张且在程序层最多保留 3 张表情；高频模式要求所有对话回复都加入一个匹配情绪的表情，程序最多保留 4 张。一张通常足够，多张之间必须存在有效正文。40 个规范 Unicode 字符和 `😄`／`🙂` 两个明确别名会被转写；其他 Unicode、双冒号文本和代码／链接内容保持原样。
+- 智能模式允许零张且在程序层最多保留 3 张表情；高频模式要求所有对话回复都加入一个匹配情绪的表情，程序最多保留 4 张。两种展示位置共享上限，关闭的位置与超额表情保留原字符。40 个规范 Unicode 字符和 `😄`／`🙂` 两个明确别名会被转写；其他 Unicode、双冒号文本和代码／链接内容保持原样。
 - 切片脚本按 SHA-256 识别当前 `8×5` 正面鲸鱼完整版总览图，共维护 40 张 `128×128 RGBA PNG`。
 - Profile Bundle 同时装配 Host half 与 Web Client half。
 - 当前插件开发基线为 DSH `0.3.0-rc.2`：Web 配置卡片以包名接入 `dsh-client-ui-plugin-manager` 的 `plugins.bundle.config` 插槽，素材路由依赖 `webServer`，配置使用 volatile Config 与 `SettingsForms`。
@@ -35,7 +35,8 @@
 - `src/catalog.deepseek.ts`：40 张正面鲸鱼表情的运行时 catalog 与当前源图 SHA-256。
 - `EMOJI_KEYS.md`：面向表情作者的公开核心语义契约、绘制边界与投稿检查清单。
 - `src/search.ts`：本地加权检索。
-- `src/assets.ts`：PNG HTTP 白名单路由。
+- `src/assets.ts`：PNG 和静态 WebP 的 HTTP 白名单路由。
+- `src/stickers.ts`：UniEmoji 清单解析和静态 WebP 尺寸预检。
 - `src/settings-model.ts`：Host/Client 共用设置与 RPC 数据契约。
 - `src/settings.ts`：设置 schema、持久化快照和自有 RPC。
 - `src/client/index.ts`：Web 行内样式、设置失效同步和卡片注册。

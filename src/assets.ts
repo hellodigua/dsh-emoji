@@ -10,7 +10,7 @@ function notFound(response: ServerResponse): void {
   response.end('not found')
 }
 /**
- * 服务一张运行时表情包白名单内的 PNG；非法编码、额外路径段和缺失文件统一返回 404。
+ * 服务一张运行时表情包白名单内的图片；非法编码、额外路径段和缺失文件统一返回 404。
  * @returns true 表示 URL 属于本插件路由前缀并已完成响应。
  */
 export function handleEmojiAssetRequest(

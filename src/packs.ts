@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { unzipSync, type UnzipFileInfo } from 'fflate'
 import { PNG } from 'pngjs'
+import { parseStickerManifest, webpSize, type StickerManifest } from './stickers.ts'
 import { EMOJIS, type EmojiCatalogEntry } from './catalog.ts'
 import {
   BUILTIN_PACK_ID,
@@ -23,7 +24,7 @@ import {
   MAX_PACK_IMAGE_DIMENSION,
   emojiPackRef,
   type EmojiPackManifest,
-  type EmojiKeySet,
+  UNI_KEY_SET, MAX_STICKER_COUNT, MAX_STICKER_DIMENSION,
   type EmojiPackSummary,
 } from './pack-model.ts'
 
@@ -48,24 +49,18 @@ export class EmojiPackError extends Error {
 
 interface InstalledEmojiFile {
   file: string
-  mime: 'image/png'
+  mime: 'image/png' | 'image/webp'
   width: number
   height: number
   bytes: number
 }
 
-interface InstalledEmojiPack {
-  schemaVersion: 1
-  keySet: EmojiKeySet
-  id: string
-  name: string
-  version: string
-  displayMode?: EmojiPackManifest['displayMode']
+type InstalledEmojiPack = (EmojiPackManifest | StickerManifest) & {
   archiveSha256: string
   files: Record<string, InstalledEmojiFile>
 }
 
-interface RuntimeEmojiPack extends InstalledEmojiPack {
+type RuntimeEmojiPack = InstalledEmojiPack & {
   ref: string
   root: string
   builtIn: boolean
@@ -74,12 +69,13 @@ interface RuntimeEmojiPack extends InstalledEmojiPack {
 
 export interface ResolvedEmojiAsset {
   filePath: string
-  mime: 'image/png'
+  mime: 'image/png' | 'image/webp'
 }
 
 export interface EmojiPackStoreOptions {
   root?: string
   builtinRoot?: string
+  validateWebp?: (data: Uint8Array) => Promise<void>
 }
 
 export function defaultEmojiPackRoot(): string {
@@ -98,7 +94,7 @@ function ignoredMetadata(path: string): boolean {
   return segments.includes('__MACOSX') || segments.at(-1) === '.DS_Store'
 }
 
-function parseManifest(value: Uint8Array): EmojiPackManifest {
+function parseManifest(value: Uint8Array): EmojiPackManifest | StickerManifest {
   let parsed: unknown
   try {
     parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(value))
@@ -109,6 +105,11 @@ function parseManifest(value: Uint8Array): EmojiPackManifest {
     throw new EmojiPackError('pack-invalid', 'pack.json must contain an object.')
   }
   const candidate = parsed as Record<string, unknown>
+  if (candidate.keySet === UNI_KEY_SET && candidate.id !== BUILTIN_PACK_ID) {
+    const parsed = parseStickerManifest(candidate)
+    if (!parsed) throw new EmojiPackError('pack-invalid', 'Invalid UniEmoji manifest or image mapping.')
+    return parsed
+  }
   if (candidate.schemaVersion !== EMOJI_PACK_SCHEMA_VERSION
     || candidate.keySet !== EMOJI_KEY_SET
     || (candidate.displayMode !== undefined && candidate.displayMode !== 'inline' && candidate.displayMode !== 'block')
@@ -128,8 +129,16 @@ function parseManifest(value: Uint8Array): EmojiPackManifest {
   }
 }
 
-function inspectImage(file: string, bytes: Uint8Array): InstalledEmojiFile {
+async function inspectImage(file: string, bytes: Uint8Array, limit: number, validateWebp?: EmojiPackStoreOptions['validateWebp']): Promise<InstalledEmojiFile> {
   const header = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (file.endsWith('.webp')) {
+    const size = webpSize(header)
+    if (!size || !validateWebp) throw new EmojiPackError('pack-invalid', 'Invalid or unsupported WebP.')
+    try { await validateWebp(bytes) } catch {
+      throw new EmojiPackError('pack-invalid', 'The WebP image could not be decoded.')
+    }
+    return { file, mime: 'image/webp', ...size, bytes: bytes.byteLength }
+  }
   if (bytes.byteLength < 33 || !file.endsWith('.png')
     || !header.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
     || header.toString('ascii', 12, 16) !== 'IHDR') {
@@ -138,10 +147,10 @@ function inspectImage(file: string, bytes: Uint8Array): InstalledEmojiFile {
   const declaredWidth = header.readUInt32BE(16)
   const declaredHeight = header.readUInt32BE(20)
   if (declaredWidth < 1 || declaredHeight < 1
-    || declaredWidth > MAX_PACK_IMAGE_DIMENSION || declaredHeight > MAX_PACK_IMAGE_DIMENSION) {
+    || declaredWidth > limit || declaredHeight > limit) {
     throw new EmojiPackError(
       'pack-invalid',
-      `${file} is not within ${String(MAX_PACK_IMAGE_DIMENSION)}×${String(MAX_PACK_IMAGE_DIMENSION)}.`,
+      `${file} is not within ${String(limit)}×${String(limit)}.`,
     )
   }
   let dimensions: { width: number; height: number }
@@ -154,10 +163,10 @@ function inspectImage(file: string, bytes: Uint8Array): InstalledEmojiFile {
     throw new EmojiPackError('pack-invalid', `${file} is not a fully decodable PNG image.`)
   }
   if (!file.endsWith('.png') || dimensions.width < 1 || dimensions.height < 1
-    || dimensions.width > MAX_PACK_IMAGE_DIMENSION || dimensions.height > MAX_PACK_IMAGE_DIMENSION) {
+    || dimensions.width > limit || dimensions.height > limit) {
     throw new EmojiPackError(
       'pack-invalid',
-      `${file} is not a valid PNG image within ${String(MAX_PACK_IMAGE_DIMENSION)}×${String(MAX_PACK_IMAGE_DIMENSION)}.`,
+      `${file} is not a valid PNG image within ${String(limit)}×${String(limit)}.`,
     )
   }
   return {
@@ -178,7 +187,7 @@ function commonArchivePrefix(paths: readonly string[]): string {
   return dirname(candidates[0]!) + '/'
 }
 
-function decodeArchive(archive: Uint8Array): { manifest: InstalledEmojiPack; images: Map<string, Uint8Array> } {
+async function decodeArchive(archive: Uint8Array, validateWebp?: EmojiPackStoreOptions['validateWebp']): Promise<{ manifest: InstalledEmojiPack; images: Map<string, Uint8Array> }> {
   if (archive.byteLength === 0 || archive.byteLength > MAX_PACK_ARCHIVE_BYTES) {
     throw new EmojiPackError('pack-too-large', `The ZIP must not exceed ${String(MAX_PACK_ARCHIVE_BYTES)} bytes.`)
   }
@@ -191,6 +200,7 @@ function decodeArchive(archive: Uint8Array): { manifest: InstalledEmojiPack; ima
         if (!safeArchiveName(info)) throw new EmojiPackError('pack-invalid', `Unsafe ZIP path: ${info.name}`)
         const folded = info.name.toLocaleLowerCase('en-US')
         if (archivePaths.has(folded)) throw new EmojiPackError('pack-invalid', `Duplicate ZIP path: ${info.name}`)
+        if (archivePaths.size >= MAX_STICKER_COUNT + 32) throw new EmojiPackError('pack-too-large', 'Too many ZIP entries.')
         archivePaths.add(folded)
         if (info.name.endsWith('/') || ignoredMetadata(info.name)) return false
         if (info.originalSize > MAX_PACK_FILE_BYTES) {
@@ -228,17 +238,18 @@ function decodeArchive(archive: Uint8Array): { manifest: InstalledEmojiPack; ima
   const source = parseManifest(packJson)
   const allowed = new Set(['pack.json'])
   const images = new Map<string, Uint8Array>()
-  const files: Record<string, InstalledEmojiFile> = {}
-  for (const emoji of EMOJIS) {
-    const candidates = [`images/${emoji.key}.png`].filter(path => entries.has(path))
-    if (candidates.length !== 1) {
-      throw new EmojiPackError('pack-invalid', `Exactly one PNG is required for key ${emoji.key}.`)
-    }
-    const file = candidates[0]!
-    const bytes = entries.get(file)!
-    allowed.add(file)
-    images.set(file, bytes)
-    files[emoji.key] = inspectImage(file.slice('images/'.length), bytes)
+  const files: Record<string, InstalledEmojiFile> = Object.create(null)
+  const items = source.keySet === UNI_KEY_SET ? source.items : EMOJIS.map(emoji => ({
+    id: emoji.key, file: `${emoji.key}.png`,
+  }))
+  const limit = source.keySet === UNI_KEY_SET ? MAX_STICKER_DIMENSION : MAX_PACK_IMAGE_DIMENSION
+  for (const { id, file } of items) {
+    const path = 'images/' + file
+    const bytes = entries.get(path)
+    if (!bytes) throw new EmojiPackError('pack-invalid', `Missing file: ${path}.`)
+    allowed.add(path)
+    images.set(path, bytes)
+    files[id] = await inspectImage(file, bytes, limit, validateWebp)
   }
   const extra = [...entries.keys()].find(path => !allowed.has(path))
   if (extra !== undefined) throw new EmojiPackError('pack-invalid', `Unexpected file in ZIP: ${extra}`)
@@ -256,14 +267,24 @@ function decodeArchive(archive: Uint8Array): { manifest: InstalledEmojiPack; ima
 function parseInstalledPack(value: unknown): InstalledEmojiPack | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
   const candidate = value as Partial<InstalledEmojiPack>
+  if (!candidate.id || candidate.id === BUILTIN_PACK_ID || typeof candidate.archiveSha256 !== 'string'
+    || !/^[a-f0-9]{64}$/.test(candidate.archiveSha256) || !candidate.files || typeof candidate.files !== 'object') return
+  if (candidate.keySet === UNI_KEY_SET) {
+    const parsed = parseStickerManifest(candidate, true)
+    if (!parsed || Object.keys(candidate.files).length !== parsed.items.length) return
+    for (const item of parsed.items) {
+      const descriptor = candidate.files[item.id]
+      if (!descriptor || descriptor.file !== item.file || !Number.isSafeInteger(descriptor.bytes)
+        || descriptor.bytes < 1 || descriptor.bytes > MAX_PACK_FILE_BYTES) return
+    }
+    return { ...parsed, files: candidate.files, archiveSha256: candidate.archiveSha256 }
+  }
   const valid = candidate.schemaVersion === 1
     && (candidate.displayMode === undefined || candidate.displayMode === 'inline' || candidate.displayMode === 'block')
     && (candidate.keySet === undefined || candidate.keySet === EMOJI_KEY_SET)
     && typeof candidate.id === 'string' && PACK_ID_PATTERN.test(candidate.id)
     && typeof candidate.name === 'string'
     && typeof candidate.version === 'string' && PACK_VERSION_PATTERN.test(candidate.version)
-    && typeof candidate.archiveSha256 === 'string' && /^[a-f0-9]{64}$/.test(candidate.archiveSha256)
-    && typeof candidate.files === 'object' && candidate.files !== null
     && Object.keys(candidate.files).length === EMOJIS.length
     && EMOJIS.every(emoji => {
       const file = candidate.files?.[emoji.key]
@@ -296,18 +317,20 @@ function builtinPack(root: string): RuntimeEmojiPack {
   }
 }
 
-async function loadInstalledRuntime(packRoot: string, expectedId?: string, expectedVersion?: string): Promise<RuntimeEmojiPack | undefined> {
+async function loadInstalledRuntime(packRoot: string, expectedId: string, expectedVersion: string, validateWebp?: EmojiPackStoreOptions['validateWebp']): Promise<RuntimeEmojiPack | undefined> {
   try {
     const source: unknown = JSON.parse(await readFile(join(packRoot, INSTALLED_MANIFEST), 'utf8'))
     const parsed = parseInstalledPack(source)
     if (parsed === undefined
       || (expectedId !== undefined && parsed.id !== expectedId)
       || (expectedVersion !== undefined && parsed.version !== expectedVersion)) return undefined
+    if (lstatSync(join(packRoot, 'images')).isSymbolicLink()) return undefined
+    const limit = parsed.keySet === UNI_KEY_SET ? MAX_STICKER_DIMENSION : MAX_PACK_IMAGE_DIMENSION
     for (const descriptor of Object.values(parsed.files)) {
       const filePath = join(packRoot, 'images', descriptor.file)
       const stat = lstatSync(filePath)
       if (!stat.isFile() || stat.size !== descriptor.bytes) return undefined
-      const actual = inspectImage(descriptor.file, new Uint8Array(await readFile(filePath)))
+      const actual = await inspectImage(descriptor.file, await readFile(filePath), limit, validateWebp)
       if (actual.mime !== descriptor.mime || actual.width !== descriptor.width
         || actual.height !== descriptor.height || actual.bytes !== descriptor.bytes) return undefined
     }
@@ -329,7 +352,10 @@ export class EmojiPackStore {
   private readonly builtinRoot: string
   private readonly packs = new Map<string, RuntimeEmojiPack>()
 
+  private readonly validateWebp?: EmojiPackStoreOptions['validateWebp']
+
   constructor(options: EmojiPackStoreOptions = {}) {
+    this.validateWebp = options.validateWebp
     this.root = resolve(options.root ?? defaultEmojiPackRoot())
     this.builtinRoot = resolve(options.builtinRoot ?? fileURLToPath(new URL('../assets/emoji/deepseek/', import.meta.url)))
     const builtin = builtinPack(this.builtinRoot)
@@ -340,12 +366,12 @@ export class EmojiPackStore {
     await mkdir(this.root, { recursive: true, mode: 0o700 })
     const ids = await readdir(this.root, { withFileTypes: true })
     for (const idEntry of ids) {
-      if (!idEntry.isDirectory() || !PACK_ID_PATTERN.test(idEntry.name) || idEntry.name === BUILTIN_PACK_ID) continue
+      if (!idEntry.isDirectory() || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(idEntry.name) || idEntry.name === BUILTIN_PACK_ID) continue
       const idRoot = join(this.root, idEntry.name)
       for (const versionEntry of await readdir(idRoot, { withFileTypes: true })) {
         if (!versionEntry.isDirectory() || !PACK_VERSION_PATTERN.test(versionEntry.name)) continue
         const packRoot = join(idRoot, versionEntry.name)
-        const runtime = await loadInstalledRuntime(packRoot, idEntry.name, versionEntry.name)
+        const runtime = await loadInstalledRuntime(packRoot, idEntry.name, versionEntry.name, this.validateWebp)
         if (runtime !== undefined) this.packs.set(runtime.ref, runtime)
       }
     }
@@ -376,26 +402,37 @@ export class EmojiPackStore {
       version: pack.version,
       displayMode: pack.displayMode ?? 'inline',
       builtIn: pack.builtIn,
-      emojiCount: EMOJIS.length,
-      previews: EMOJIS.map(emoji => {
-        return {
-          key: emoji.key,
-          label: emoji.labels.en,
-          url: this.assetPath(pack, emoji),
-        }
-      }),
+      emojiCount: Object.keys(pack.files).length,
+      previews: pack.keySet === UNI_KEY_SET
+        ? pack.items.map(item => ({ key: item.id, label: item.name, url: this.assetPath(pack, item.file) }))
+        : EMOJIS.map(emoji => ({
+          key: emoji.key, label: emoji.labels.en, url: this.assetPath(pack, pack.files[emoji.key].file),
+        })),
     }
+  }
+
+  /** 查询槽位时不组装整套预览。 */
+  displayMode(ref: string): 'inline' | 'block' | undefined {
+    const pack = this.packs.get(ref)
+    if (pack && !pack.removed) return pack.displayMode ?? 'inline'
   }
 
   assetUrl(ref: string, emoji: EmojiCatalogEntry): string | undefined {
     const pack = this.packs.get(ref)
     if (pack === undefined || pack.removed) return undefined
-    return this.assetPath(pack, emoji) + (pack.displayMode === 'block' ? '#dsh-emoji-block' : '')
+    let id: string = emoji.key
+    if (pack.keySet === UNI_KEY_SET) {
+      const choices = pack.items.filter(item => item.keys.includes(emoji.key))
+      if (!choices.length) return undefined
+      id = pack.defaults[emoji.key] ?? choices[Math.floor(Math.random() * choices.length)].id
+    }
+    const file = pack.files[id].file
+    if (!pack.builtIn && !existsSync(join(pack.root, 'images', file))) return undefined
+    return this.assetPath(pack, file) + (pack.displayMode === 'block' ? '#dsh-emoji-block' : '')
   }
 
-  private assetPath(pack: RuntimeEmojiPack, emoji: EmojiCatalogEntry): string {
-    const file = pack.files[emoji.key]!
-    return `/api/dsh-emoji/assets/${encodeURIComponent(pack.id)}/${encodeURIComponent(pack.version)}/${encodeURIComponent(file.file)}`
+  private assetPath(pack: RuntimeEmojiPack, file: string): string {
+    return `/api/dsh-emoji/assets/${encodeURIComponent(pack.id)}/${encodeURIComponent(pack.version)}/${encodeURIComponent(file)}`
   }
 
   resolveAsset(id: string, version: string, file: string): ResolvedEmojiAsset | undefined {
@@ -421,7 +458,16 @@ export class EmojiPackStore {
   }
 
   async installArchive(archive: Uint8Array): Promise<EmojiPackSummary> {
-    const decoded = decodeArchive(archive)
+    const decoded = await decodeArchive(archive, this.validateWebp)
+    const incoming = decoded.manifest
+    for (const pack of this.packs.values()) {
+      if (pack.keySet !== UNI_KEY_SET && incoming.keySet !== UNI_KEY_SET) continue
+      const sameId = pack.id === incoming.id
+      const sameUuid = pack.keySet === UNI_KEY_SET && incoming.keySet === UNI_KEY_SET && pack.uuid === incoming.uuid
+      if (sameId !== sameUuid || (sameUuid && pack.author !== incoming.author)) {
+        throw new EmojiPackError('pack-conflict', 'Conflicting pack identity.')
+      }
+    }
     const ref = emojiPackRef(decoded.manifest.id, decoded.manifest.version)
     const existing = this.packs.get(ref)
     if (existing !== undefined) {
@@ -456,7 +502,7 @@ export class EmojiPackStore {
     } catch (error) {
       await rm(tempRoot, { recursive: true, force: true })
       if (['EEXIST', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code ?? '')) {
-        const raced = await loadInstalledRuntime(finalRoot, decoded.manifest.id, decoded.manifest.version)
+        const raced = await loadInstalledRuntime(finalRoot, decoded.manifest.id, decoded.manifest.version, this.validateWebp)
         if (raced?.archiveSha256 === decoded.manifest.archiveSha256) {
           this.packs.set(ref, raced)
           return this.summary(raced)
@@ -493,11 +539,11 @@ export class EmojiPackStore {
   /**
    * 从选择列表移除用户包，但保留不可变素材文件，保证已有消息中的 URL 可继续回放。
    */
-  async remove(ref: string, activeRef: string): Promise<void> {
+  async remove(ref: string, ...activeRefs: string[]): Promise<void> {
     const pack = this.packs.get(ref)
     if (pack === undefined || pack.removed) throw new EmojiPackError('pack-not-found', `Pack ${ref} was not found.`)
     if (pack.builtIn) throw new EmojiPackError('pack-invalid', 'The built-in pack cannot be removed.')
-    if (ref === activeRef) throw new EmojiPackError('pack-active', 'The active pack cannot be removed.')
+    if (activeRefs.includes(ref)) throw new EmojiPackError('pack-active', 'The active pack cannot be removed.')
     try {
       await writeFile(join(pack.root, REMOVED_MARKER), 'retained for historical message assets\n', { flag: 'wx', mode: 0o600 })
       pack.removed = true

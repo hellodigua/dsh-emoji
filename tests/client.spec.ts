@@ -109,7 +109,7 @@ describe('Web Client inline style', () => {
     expect(emojiZh['mode.frequent.description']).toContain('在所有对话回复中加入一个合适的表情')
     expect(emojiEn['mode.frequent.description']).toContain('every conversational reply')
     expect(emojiZh['limit.note']).toContain('智能模式每回合最多 3 张')
-    expect(emojiZh['limit.note']).toContain('多张之间必须有回复正文')
+    expect(emojiZh['limit.note']).toContain('超出时保留原字符')
     expect(emojiEn['limit.note']).toContain('Frequent keeps up to 4')
     expect(emojiEn['limit.note']).toContain('One is usually enough')
     expect(emojiEn['action.usePromptExample']).toBe('Use example')
@@ -255,6 +255,9 @@ describe('Web Client settings controller', () => {
           blockDisplaySize: 'normal',
           customPrompt: '把表情放在最相关的转折句后。',
           activePack: BUILTIN_PACK_REF,
+          inlineEnabled: true,
+          blockEnabled: false,
+          blockPack: '',
           packRevision: 0,
         },
         expectedRevision: 0,
@@ -467,11 +470,18 @@ it('keeps inline and standalone sizes independent across pack switches and saves
   await controller.refresh()
   controller.editDisplaySize('small')
   controller.editActivePack(CUSTOM_PACK.ref)
-  controller.editDisplaySize('large')
+  controller.editDisplaySize('large', true)
+  expect(controller.getSnapshot().draft).toMatchObject({
+    activePack: BUILTIN_PACK_REF, inlineEnabled: true, blockEnabled: true, blockPack: CUSTOM_PACK.ref,
+  })
+  controller.editEnabled(true, false)
+  expect(controller.getSnapshot().draft).toMatchObject({ inlineEnabled: true, blockEnabled: false, blockPack: CUSTOM_PACK.ref })
+  controller.editEnabled(true, true)
+  controller.editEnabled(false, false)
   expect(controller.getSnapshot().draft).toMatchObject({ displaySize: 'small', blockDisplaySize: 'large' })
   controller.save()
   await vi.waitFor(() => expect(controller.getSnapshot().saving).toBe(false))
-  expect(saved.settings).toMatchObject({ displaySize: 'small', blockDisplaySize: 'large' })
+  expect(saved.settings).toMatchObject({ displaySize: 'small', blockDisplaySize: 'large', inlineEnabled: false, blockEnabled: true })
   controller.editActivePack(BUILTIN_PACK.ref)
   controller.editDisplaySize('xlarge')
   expect(controller.getSnapshot().draft).toMatchObject({ displaySize: 'xlarge', blockDisplaySize: 'large' })

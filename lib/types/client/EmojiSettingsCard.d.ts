@@ -9,7 +9,8 @@ export interface EmojiSettingsCardFace {
         emojiSettings: EmojiSettingsController;
     };
     editMode: (mode: EmojiMode) => void;
-    editDisplaySize: (displaySize: EmojiDisplaySize) => void;
+    editDisplaySize: (displaySize: EmojiDisplaySize, block: boolean) => void;
+    editEnabled: (block: boolean, enabled: boolean) => void;
     editCustomPrompt: (value: string) => void;
     editActivePack: (packRef: string) => void;
     uploadPack: (file: File) => void;

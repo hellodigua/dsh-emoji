@@ -302,3 +302,63 @@ it('persists block presentation on reload, tags response URLs, and rejects inval
   await expect(packs.installArchive(await pngArchive({ displayMode: 'invalid' })))
     .rejects.toMatchObject({ code: 'pack-invalid' })
 })
+
+/** 生成带多图映射和未分配图片的本地贴图包。 */
+async function stickerArchive(override: Record<string, unknown> = {}) {
+  const png = new Uint8Array(await readFile(new URL('../assets/emoji/deepseek/ds_01.png', import.meta.url)))
+  const items = ['red', 'green', 'spare'].map((id, i) => ({
+    id, name: { en: id }, file: 'images/' + id + '.png', keys: i === 2 ? [] : ['happy', 'approve'],
+  }))
+  return zipSync({
+    'pack.json': strToU8(JSON.stringify({
+      schemaVersion: 1, keySet: 'uniemoji-core@1', kind: 'sticker', name: { 'zh-CN': '赞' },
+      uuid: 'd2e1dc47-5be0-4e03-9651-3f51cb53d6d4', id: 'thumbs', version: '1.0.0',
+      author: { id: 'author' }, displayMode: 'block', items, defaults: { approve: 'red' }, ...override,
+    })),
+    ...Object.fromEntries(items.map(item => [item.file, png])),
+  })
+}
+
+describe('UniEmoji 本地包', () => {
+  it('重启后同语义可选多张图、默认优先、无映射项不参与自动选择', async () => {
+    const packs = await store()
+    const summary = await packs.installArchive(await stickerArchive())
+    expect(summary).toMatchObject({ name: '赞', displayMode: 'block', emojiCount: 3 })
+    expect(summary.previews.map(i => i.key)).toEqual(['red', 'green', 'spare'])
+    const reloaded = new EmojiPackStore({ root: packs.root })
+    await reloaded.initialize()
+    const random = vi.spyOn(Math, 'random')
+    try {
+      random.mockReturnValue(0)
+      expect(reloaded.assetUrl(summary.ref, EMOJIS[0])).toContain('/red.png#dsh-emoji-block')
+      random.mockReturnValue(0.999)
+      expect(reloaded.assetUrl(summary.ref, EMOJIS[0])).toContain('/green.png#dsh-emoji-block')
+      expect(reloaded.assetUrl(summary.ref, EMOJIS.find(e => e.key === 'approve')!)).toContain('/red.png')
+      expect(reloaded.assetUrl(summary.ref, EMOJIS[1])).toBeUndefined()
+    } finally {
+      random.mockRestore()
+    }
+    await reloaded.remove(summary.ref, BUILTIN_PACK_REF)
+    expect(reloaded.resolveAsset('thumbs', '1.0.0', 'red.png')).toMatchObject({ mime: 'image/png' })
+    expect(reloaded.assetUrl(summary.ref, EMOJIS[0])).toBeUndefined()
+  })
+
+  it.each([
+    { kind: 'theme' }, { defaults: { happy: 'spare' } }, { author: {} }, { uuid: 'bad' },
+    { items: [{ id: 'x', name: { en: 'x' }, file: 'images/../red.png', keys: [] }] },
+    { items: [{ id: 'x', name: { en: 'x' }, file: 'images/red.png', keys: ['unknown'] }] },
+  ])('拒绝非法的图片声明 %j', async change => {
+    const packs = await store()
+    await expect(packs.installArchive(await stickerArchive(change))).rejects.toMatchObject({ code: 'pack-invalid' })
+  })
+
+  it('身份冲突时不能用另一版本覆盖或冒充现有包', async () => {
+    const packs = await store()
+    const first = await packs.installArchive(await stickerArchive())
+    for (const override of [{ id: 'other' }, { author: { id: 'other' } }, { uuid: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee' }]) {
+      await expect(packs.installArchive(await stickerArchive({ ...override, version: '2.0.0' })))
+        .rejects.toMatchObject({ code: 'pack-conflict' })
+    }
+    expect(packs.summaryByRef(first.ref)).toEqual(first)
+  })
+})

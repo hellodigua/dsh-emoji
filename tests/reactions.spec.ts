@@ -87,6 +87,43 @@ describe('canonical reaction emoji catalog', () => {
   })
 })
 
+describe('双槽段落转写', () => {
+  it.each([
+    ['😊', ['block']],
+    ['  😊  \r\n\r\n后文', ['block']],
+    ['😊\n还有正文', ['inline']],
+    ['😊。', ['inline']],
+    ['😊😊', ['inline', 'inline']],
+    ['🙂‍↕️\n\n🙂', ['block', 'block']],
+    ['前面 😊\n\n👍\n\n再见 😊', ['inline', 'block', 'inline']],
+    ['> 😊\n\n- 😊', ['inline', 'inline']],
+    ['`😊`\n\n[👍](https://example.org)\n\n👍🏽', []],
+    ['![😊](/api/dsh-emoji/assets/local/1.0.0/joy.webp)', ['block']],
+  ] as const)('逐字符输出 %s 与最终结果一致，每个位置只选一次', async (text, expected) => {
+    const calls: string[] = []
+    const chunks = await collect(rewriteReactionStream(streamDeltas(Array.from(text)), {
+      paragraphLayout: true,
+      imageUrl: (emoji, slot) => {
+        calls.push(slot)
+        return `/${slot}/${emoji.key}/${calls.length}`
+      },
+    }))
+    expect(calls).toEqual(expected)
+    const deltas = chunks.flatMap(chunk => chunk.type === 'text-delta' ? [chunk.text] : [])
+    expect(chunks.find(chunk => chunk.type === 'block-end')).toMatchObject({ block: { text: deltas.join('') } })
+    expect(deltas.join('').match(/!\[/g) ?? []).toHaveLength(expected.length)
+  })
+
+  it('缺图不占用次数，禁用、无映射和超额时都保留完整原字符', async () => {
+    const chunks = await collect(rewriteReactionStream(streamDeltas(['🙂\n', '\n🤗\n\n', '好 😊', ' 👍']), {
+      paragraphLayout: true, maxEmojis: 1,
+      imageUrl: (emoji, slot) => slot === 'inline' ? imageUrl(emoji) : undefined,
+    }))
+    const text = chunks.flatMap(chunk => chunk.type === 'text-delta' ? [chunk.text] : []).join('')
+    expect(text).toBe('🙂\n\n🤗\n\n好 ![😊](http://127.0.0.1:3080/assets/ds_01.png) 👍')
+  })
+})
+
 describe('controlled Unicode reaction rewrite', () => {
   it('允许由正文隔开的重复表情，并移除连续表情和超出上限的表情', () => {
     const result = rewriteReactionEmojiWithLimit([

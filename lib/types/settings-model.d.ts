@@ -21,6 +21,9 @@ export interface EmojiSettings {
     blockDisplaySize?: EmojiDisplaySize;
     customPrompt: string;
     activePack: string;
+    inlineEnabled: boolean;
+    blockEnabled: boolean;
+    blockPack: string;
     /** 包目录变更代际，仅用于跨标签失效；不参与 AI 策略。 */
     packRevision: number;
 }

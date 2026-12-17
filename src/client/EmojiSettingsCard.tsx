@@ -19,7 +19,8 @@ import { EMOJI_LOCALE_NS, type EmojiLocaleKey } from './locales.ts'
 export interface EmojiSettingsCardFace {
   hooks: { emojiSettings: EmojiSettingsController }
   editMode: (mode: EmojiMode) => void
-  editDisplaySize: (displaySize: EmojiDisplaySize) => void
+  editDisplaySize: (displaySize: EmojiDisplaySize, block: boolean) => void
+  editEnabled: (block: boolean, enabled: boolean) => void
   editCustomPrompt: (value: string) => void
   editActivePack: (packRef: string) => void
   uploadPack: (file: File) => void
@@ -133,7 +134,7 @@ const styles = {
     display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 11, lineHeight: '17px',
     color: 'var(--dsw-alias-label-tertiary)',
   },
-  packField: { display: 'flex', flexDirection: 'column', gap: 7, marginTop: 14 },
+  packField: { borderTop: '1px solid var(--dsw-alias-border-l2)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 7, marginTop: 14 },
   packOptions: {
     display: 'flex', flexWrap: 'nowrap', gap: 7, overflowX: 'auto', padding: '2px 1px 5px',
     scrollbarWidth: 'thin',
@@ -159,9 +160,9 @@ const styles = {
   },
   preview: { flex: '0 0 auto', width: 34, height: 34, objectFit: 'contain', borderRadius: 6 },
   packActions: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 },
-  upload: { position: 'relative', overflow: 'hidden', display: 'inline-flex', alignItems: 'center' },
+  upload: { flexShrink: 0, position: 'relative', overflow: 'hidden', display: 'inline-flex', alignItems: 'center' },
   hiddenFile: { position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none' },
-  sizeFieldset: { margin: '14px 0 0', padding: 0, border: 0 },
+  sizeFieldset: { minWidth: 0, margin: '2px 0 0', padding: 0, border: 0 },
   sizeOptions: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 7 },
   sizePreview: {
     display: 'block', minHeight: 42, margin: '9px 2px 0', fontSize: 14,
@@ -193,18 +194,185 @@ function modeSummary(state: EmojiSettingsSnapshot, t: EmojiSettingsCardProps['t'
   return t(MODE_COPY[state.persisted.mode].title)
 }
 
+/** 每个槽位只列同类包，开关、预览和尺寸独立。 */
+function PackSlot({ props, state, editable, blockMode }: {
+  props: EmojiSettingsCardProps
+  state: EmojiSettingsSnapshot
+  editable: boolean
+  blockMode: boolean
+}) {
+  const groupId = blockMode ? 'dsh-emoji-block' : 'dsh-emoji-inline'
+  const packs = state.packs.filter(pack => (pack.displayMode === 'block') === blockMode)
+  const enabled = blockMode ? state.draft.blockEnabled : state.draft.inlineEnabled
+  const selectedRef = blockMode ? state.draft.blockPack : state.draft.activePack
+  const selectedPack = packs.find(pack => pack.ref === selectedRef)
+  const inUse = blockMode
+    ? state.persisted.blockEnabled && selectedRef === state.persisted.blockPack
+    : state.persisted.inlineEnabled && selectedRef === state.persisted.activePack
+  const currentSize = blockMode ? (state.draft.blockDisplaySize ?? 'normal') : state.draft.displaySize
+  const previewSize = blockMode ? `${EMOJI_BLOCK_SIZE_PX[currentSize]}px` : `${EMOJI_DISPLAY_SIZE_EM[currentSize]}em`
+  const displaySizeEm = EMOJI_DISPLAY_SIZE_EM[state.draft.displaySize]
+  const displayAlignEm = Number(((1 - displaySizeEm) / 2 - 0.05).toFixed(3))
+  return (
+    <section style={styles.packField} aria-labelledby={groupId}>
+      <div style={styles.promptHeading}>
+        <label style={styles.promptLabel}>
+          <input type="checkbox" role="switch" checked={enabled} disabled={!editable || !packs.length}
+            onChange={event => { props.editEnabled(blockMode, event.currentTarget.checked) }} />
+          <span id={groupId}>{props.t(blockMode ? 'pack.block' : 'pack.inline')}</span>
+        </label>
+        {selectedPack && !selectedPack.builtIn && (
+          <button type="button" style={styles.button} disabled={!editable || inUse}
+            onClick={() => { props.removePack(selectedPack.ref) }}>
+            {props.t('pack.remove')}
+          </button>
+        )}
+      </div>
+      {!packs.length && blockMode && <span style={styles.description}>{props.t('pack.empty')}</span>}
+      <div
+        role="radiogroup"
+        aria-labelledby={groupId}
+        aria-orientation="horizontal"
+        style={styles.packOptions}
+      >
+        {packs.map((pack, index) => {
+          const selected = pack.ref === selectedRef
+          const optionId = `${groupId}-${String(index)}`
+          const visibleRef = visiblePackRef(pack)
+          return (
+            <button
+              key={pack.ref}
+              id={optionId}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              tabIndex={selected || (!selectedPack && index === 0) ? 0 : -1}
+              disabled={!editable}
+              title={visibleRef === undefined
+                ? `${pack.name} · ${props.t('pack.builtin')}`
+                : `${pack.name} · ${pack.version}`}
+              style={{
+                ...styles.packOption,
+                ...(selected ? styles.packOptionSelected : {}),
+                ...(!editable ? styles.modeDisabled : {}),
+              }}
+              onClick={() => { props.editActivePack(pack.ref) }}
+              onKeyDown={(event) => {
+                if (!editable || packs.length < 2) return
+                const last = packs.length - 1
+                let next: number | undefined
+                if (event.key === 'ArrowRight') next = index === last ? 0 : index + 1
+                if (event.key === 'ArrowLeft') next = index === 0 ? last : index - 1
+                if (event.key === 'Home') next = 0
+                if (event.key === 'End') next = last
+                if (next === undefined) return
+                event.preventDefault()
+                props.editActivePack(packs[next]!.ref)
+                requestAnimationFrame(() => {
+                  document.getElementById(`${groupId}-${String(next)}`)?.focus()
+                })
+              }}
+            >
+              {selected ? <span aria-hidden="true" style={styles.packOptionMark}>✓</span> : null}
+              <span style={styles.packOptionName}>
+                {pack.name}{pack.builtIn ? props.t('pack.builtinSuffix') : ''}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      {selectedPack !== undefined
+        ? (
+          <div
+            id={groupId + '-panel'}
+            role="region"
+            aria-labelledby={`${groupId}-${String(packs.indexOf(selectedPack))}`}
+          >
+            <span style={styles.packMeta}>
+              <span>{props.t('pack.emojiCount')}: {selectedPack.emojiCount}</span>
+              {visiblePackRef(selectedPack) === undefined
+                ? null
+                : <span>{visiblePackRef(selectedPack)}</span>}
+            </span>
+            <div style={styles.previews}>
+              {selectedPack.previews.map((preview) => {
+                const copy = selectedPack.builtIn ? PREVIEW_COPY[preview.key] : undefined
+                const label = copy === undefined ? preview.label : props.t(copy)
+                return (
+                  <img
+                    key={preview.key}
+                    src={preview.url}
+                    alt={label}
+                    title={label}
+                    data-dsh-emoji-pack-preview="true"
+                    loading="lazy"
+                    style={styles.preview}
+                  />
+                )
+              })}
+            </div>
+          </div>
+        )
+        : null}
+      {selectedPack && (
+        <fieldset style={styles.sizeFieldset} disabled={!editable}>
+          <legend style={styles.legend}>{props.t(blockMode ? 'size.blockLegend' : 'size.legend')}</legend>
+          <div style={styles.sizeOptions}>
+            {EMOJI_DISPLAY_SIZES.map((displaySize) => {
+              const selected = currentSize === displaySize
+              return (
+                <label
+                  key={displaySize}
+                  title={blockMode ? `${EMOJI_BLOCK_SIZE_PX[displaySize]}px` : `${EMOJI_DISPLAY_SIZE_EM[displaySize]}em`}
+                  style={{
+                    ...styles.mode,
+                    ...(selected ? styles.modeSelected : {}),
+                    ...(!editable ? styles.modeDisabled : {}),
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name={groupId + '-size'}
+                    value={displaySize}
+                    style={styles.modeRadio}
+                    checked={selected}
+                    onChange={() => { props.editDisplaySize(displaySize, blockMode) }}
+                  />
+                  <span style={styles.modeTitle}>{props.t(SIZE_COPY[displaySize])}{blockMode ? ` · ${EMOJI_BLOCK_SIZE_PX[displaySize]}px` : ''}</span>
+                </label>
+              )
+            })}
+          </div>
+          <p style={styles.sizePreview} aria-live="polite">
+            {!blockMode && <span>{props.t('size.preview.before')}</span>}
+            {selectedPack?.previews[0] !== undefined
+              ? (
+                <img
+                  data-dsh-emoji-pack-preview="true"
+                  src={selectedPack.previews[0].url}
+                  alt={selectedPack.previews[0].label}
+                  style={{
+                    display: blockMode ? 'block' : 'inline-block', width: previewSize,
+                    height: blockMode ? 'auto' : previewSize, maxWidth: '100%', margin: blockMode ? '0.5em 0' : '0 0.08em',
+                    verticalAlign: `${String(displayAlignEm)}em`, objectFit: 'contain',
+                  }}
+                />
+              )
+              : null}
+            {!blockMode && <span>{props.t('size.preview.after')}</span>}
+          </p>
+        </fieldset>
+      )}
+    </section>
+  )
+}
+
 /** 渲染带暂存、保存、放弃和恢复默认能力的插件卡片。 */
 export function EmojiSettingsCard(props: EmojiSettingsCardProps) {
   const [open, setOpen] = useState(true)
   const state = props.useEmojiSettings(snapshot => snapshot)
   const editable = state.status === 'ready' && state.writable && !state.saving && !state.packBusy
   const revisionBlocked = state.error === 'conflict'
-  const selectedPack = state.packs.find(pack => pack.ref === state.draft.activePack)
-  const blockMode = selectedPack?.displayMode === 'block'
-  const currentSize = blockMode ? (state.draft.blockDisplaySize ?? 'normal') : state.draft.displaySize
-  const previewSize = blockMode ? `${EMOJI_BLOCK_SIZE_PX[currentSize]}px` : `${EMOJI_DISPLAY_SIZE_EM[currentSize]}em`
-  const displaySizeEm = EMOJI_DISPLAY_SIZE_EM[state.draft.displaySize]
-  const displayAlignEm = Number(((1 - displaySizeEm) / 2 - 0.05).toFixed(3))
   const title = props.t('title')
   return (
     <li data-dsh-emoji-settings-card="true" data-open={open ? 'true' : 'false'} style={styles.card}>
@@ -260,169 +428,25 @@ export function EmojiSettingsCard(props: EmojiSettingsCardProps) {
                 {props.t(MODE_COPY[state.draft.mode].description)}
               </p>
             </fieldset>
-            <section style={styles.packField} aria-labelledby="dsh-emoji-pack-label">
-              <span id="dsh-emoji-pack-label" style={styles.promptLabel}>{props.t('pack.label')}</span>
-              <div
-                role="radiogroup"
-                aria-labelledby="dsh-emoji-pack-label"
-                aria-orientation="horizontal"
-                style={styles.packOptions}
-              >
-                {state.packs.map((pack, index) => {
-                  const selected = pack.ref === state.draft.activePack
-                  const optionId = `dsh-emoji-pack-option-${String(index)}`
-                  const visibleRef = visiblePackRef(pack)
-                  return (
-                    <button
-                      key={pack.ref}
-                      id={optionId}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      tabIndex={selected ? 0 : -1}
-                      disabled={!editable}
-                      title={visibleRef === undefined
-                        ? `${pack.name} · ${props.t('pack.builtin')}`
-                        : `${pack.name} · ${pack.version}`}
-                      style={{
-                        ...styles.packOption,
-                        ...(selected ? styles.packOptionSelected : {}),
-                        ...(!editable ? styles.modeDisabled : {}),
-                      }}
-                      onClick={() => { props.editActivePack(pack.ref) }}
-                      onKeyDown={(event) => {
-                        if (!editable || state.packs.length < 2) return
-                        const last = state.packs.length - 1
-                        let next: number | undefined
-                        if (event.key === 'ArrowRight') next = index === last ? 0 : index + 1
-                        if (event.key === 'ArrowLeft') next = index === 0 ? last : index - 1
-                        if (event.key === 'Home') next = 0
-                        if (event.key === 'End') next = last
-                        if (next === undefined) return
-                        event.preventDefault()
-                        props.editActivePack(state.packs[next]!.ref)
-                        requestAnimationFrame(() => {
-                          document.getElementById(`dsh-emoji-pack-option-${String(next)}`)?.focus()
-                        })
-                      }}
-                    >
-                      {selected ? <span aria-hidden="true" style={styles.packOptionMark}>✓</span> : null}
-                      <span style={styles.packOptionName}>
-                        {pack.name}{pack.builtIn ? props.t('pack.builtinSuffix') : ''}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-              {selectedPack !== undefined
-                ? (
-                  <div
-                    id="dsh-emoji-pack-panel"
-                    role="region"
-                    aria-labelledby={`dsh-emoji-pack-option-${String(state.packs.indexOf(selectedPack))}`}
-                  >
-                    <span style={styles.packMeta}>
-                      <span>{props.t('pack.emojiCount')}: {selectedPack.emojiCount}</span>
-                      {visiblePackRef(selectedPack) === undefined
-                        ? null
-                        : <span>{visiblePackRef(selectedPack)}</span>}
-                    </span>
-                    <div style={styles.previews}>
-                      {selectedPack.previews.map((preview) => {
-                        const copy = PREVIEW_COPY[preview.key]
-                        const label = copy === undefined ? preview.label : props.t(copy)
-                        return (
-                          <img
-                            key={preview.key}
-                            src={preview.url}
-                            alt={label}
-                            title={label}
-                            data-dsh-emoji-pack-preview="true"
-                            style={styles.preview}
-                          />
-                        )
-                      })}
-                    </div>
-                  </div>
-                )
-                : null}
-              <span style={styles.packActions}>
-                <label style={{ ...styles.button, ...styles.upload, ...(!editable ? styles.modeDisabled : {}) }}>
-                  {props.t(state.packBusy ? 'pack.uploading' : 'pack.upload')}
-                  <input
-                    type="file"
-                    accept=".zip,application/zip"
-                    disabled={!editable}
-                    style={styles.hiddenFile}
-                    onChange={(event) => {
-                      const file = event.currentTarget.files?.[0]
-                      if (file !== undefined) props.uploadPack(file)
-                      event.currentTarget.value = ''
-                    }}
-                  />
-                </label>
-                {selectedPack !== undefined && !selectedPack.builtIn
-                  ? (
-                    <button
-                      type="button"
-                      style={styles.button}
-                      disabled={!editable || selectedPack.ref === state.persisted.activePack}
-                      onClick={() => { props.removePack(selectedPack.ref) }}
-                    >
-                      {props.t('pack.remove')}
-                    </button>
-                  )
-                  : null}
-              </span>
+            <PackSlot props={props} state={state} editable={editable} blockMode={false} />
+            <PackSlot props={props} state={state} editable={editable} blockMode />
+            <div style={styles.packActions}>
+              <label style={{ ...styles.button, ...styles.upload, ...(!editable ? styles.modeDisabled : {}) }}>
+                {props.t(state.packBusy ? 'pack.uploading' : 'pack.upload')}
+                <input
+                  type="file"
+                  accept=".zip,application/zip"
+                  disabled={!editable}
+                  style={styles.hiddenFile}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0]
+                    if (file !== undefined) props.uploadPack(file)
+                    event.currentTarget.value = ''
+                  }}
+                />
+              </label>
               <span style={styles.description}>{props.t('pack.help')}</span>
-            </section>
-            <fieldset style={styles.sizeFieldset} disabled={!editable}>
-              <legend style={styles.legend}>{props.t(blockMode ? 'size.blockLegend' : 'size.legend')}</legend>
-              <div style={styles.sizeOptions}>
-                {EMOJI_DISPLAY_SIZES.map((displaySize) => {
-                  const selected = currentSize === displaySize
-                  return (
-                    <label
-                      key={displaySize}
-                      title={blockMode ? `${EMOJI_BLOCK_SIZE_PX[displaySize]}px` : `${EMOJI_DISPLAY_SIZE_EM[displaySize]}em`}
-                      style={{
-                        ...styles.mode,
-                        ...(selected ? styles.modeSelected : {}),
-                        ...(!editable ? styles.modeDisabled : {}),
-                      }}
-                    >
-                      <input
-                        type="radio"
-                        name="dsh-emoji-display-size"
-                        value={displaySize}
-                        style={styles.modeRadio}
-                        checked={selected}
-                        onChange={() => { props.editDisplaySize(displaySize) }}
-                      />
-                      <span style={styles.modeTitle}>{props.t(SIZE_COPY[displaySize])}{blockMode ? ` · ${EMOJI_BLOCK_SIZE_PX[displaySize]}px` : ''}</span>
-                    </label>
-                  )
-                })}
-              </div>
-              <p style={styles.sizePreview} aria-live="polite">
-                <span>{props.t('size.preview.before')}</span>
-                {selectedPack?.previews[0] !== undefined
-                  ? (
-                    <img
-                      data-dsh-emoji-pack-preview="true"
-                      src={selectedPack.previews[0].url}
-                      alt={selectedPack.previews[0].label}
-                      style={{
-                        display: blockMode ? 'block' : 'inline-block', width: previewSize,
-                        height: blockMode ? 'auto' : previewSize, maxWidth: '100%', margin: blockMode ? '0.5em 0' : '0 0.08em',
-                        verticalAlign: `${String(displayAlignEm)}em`, objectFit: 'contain',
-                      }}
-                    />
-                  )
-                  : null}
-                <span>{props.t('size.preview.after')}</span>
-              </p>
-            </fieldset>
+            </div>
             <div style={styles.promptField}>
               <div style={styles.promptHeading}>
                 <label htmlFor="dsh-emoji-custom-prompt" style={styles.promptLabel}>{props.t('prompt.label')}</label>

@@ -5,7 +5,7 @@ export declare const en: {
     readonly title: "Whale Emoji";
     readonly expand: "Expand settings";
     readonly collapse: "Collapse settings";
-    readonly description: "Control how often AI responses use inline emoji";
+    readonly description: "Choose inline emoji and standalone stickers for AI replies.";
     readonly unsaved: "Unsaved";
     readonly 'summary.loading': "Loading settings…";
     readonly 'summary.unavailable': "Settings unavailable";
@@ -18,14 +18,16 @@ export declare const en: {
     readonly 'mode.auto.description': "Use emoji naturally only when a friendly response benefits, up to three per turn.";
     readonly 'mode.frequent.title': "Frequent";
     readonly 'mode.frequent.description': "Add one fitting emoji to every conversational reply and place it after the sentence or short paragraph it best matches, up to four per turn.";
-    readonly 'pack.label': "Emoji pack";
+    readonly 'pack.inline': "Inline emoji";
+    readonly 'pack.block': "Standalone stickers";
+    readonly 'pack.empty': "Upload a standalone pack to use large stickers.";
     readonly 'pack.builtin': "Built in";
     readonly 'pack.builtinSuffix': " (Built in)";
     readonly 'pack.emojiCount': "Emoji";
     readonly 'pack.upload': "Upload ZIP";
     readonly 'pack.uploading': "Uploading…";
     readonly 'pack.remove': "Remove";
-    readonly 'pack.help': "A pack must declare keySet dsh-emoji-core@1 in pack.json and provide all 40 canonical PNG files. Removing a pack keeps immutable assets for historical messages.";
+    readonly 'pack.help': "A single emoji in its own paragraph uses a sticker. Other emoji stay inline. Missing images keep the original character.";
     readonly 'pack.preview.happy': "Happy";
     readonly 'pack.preview.laughing': "Laughing";
     readonly 'pack.preview.thinking': "Thinking";
@@ -43,7 +45,7 @@ export declare const en: {
     readonly 'prompt.placeholder': "Add your own emoji preferences, or use the example above as a starting point.";
     readonly 'prompt.example': "When an emoji adds useful tone, choose the best fit and place it after the most relevant sentence or short paragraph; otherwise use none. Skip emoji for serious, formal, or high-risk content.";
     readonly 'prompt.help': "Leave this empty to use the built-in rules. Additional guidance can control emoji choice, tone, placement, and skip conditions.";
-    readonly 'limit.note': "One is usually enough. Smart keeps up to 3 emoji per turn; Frequent keeps up to 4. Reply text must separate multiple emoji.";
+    readonly 'limit.note': "One is usually enough. Smart keeps up to 3 images per turn; Frequent keeps up to 4. Other characters stay as written.";
     readonly 'status.saved': "Settings saved. They take effect on the next model call.";
     readonly 'status.packUploaded': "Emoji pack uploaded. Select it and save to use it for new responses.";
     readonly 'status.packRemoved': "Emoji pack removed from the selector. Historical message assets were retained.";
@@ -59,7 +61,7 @@ export declare const en: {
     readonly 'error.rejected': "The Host did not accept these emoji settings.";
     readonly 'error.loadFailed': "Could not load emoji settings from the Host.";
     readonly 'error.saveFailed': "Could not save emoji settings to the Host.";
-    readonly 'error.packInvalid': "The ZIP is not a valid dsh-emoji pack. Check keySet in pack.json and all 40 canonical image names.";
+    readonly 'error.packInvalid': "Invalid pack. Check pack.json, the image files and their mappings.";
     readonly 'error.packTooLarge': "The emoji pack exceeds the upload, extracted, file, or image-dimension limit.";
     readonly 'error.packConflict': "The same pack ID and version already exist with different content. Increase the pack version.";
     readonly 'error.packNotFound': "The selected emoji pack is no longer installed.";
@@ -87,7 +89,9 @@ export declare const zh: {
     'mode.auto.description': string;
     'mode.frequent.title': string;
     'mode.frequent.description': string;
-    'pack.label': string;
+    'pack.inline': string;
+    'pack.block': string;
+    'pack.empty': string;
     'pack.builtin': string;
     'pack.builtinSuffix': string;
     'pack.emojiCount': string;
