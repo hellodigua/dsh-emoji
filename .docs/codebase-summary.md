@@ -7,7 +7,7 @@
 3. `src/index.ts` 用 global 监听跨过运行时 scope filter，以无辅助 `purpose` + 有效系统提示的私有模式标记界定主请求。`src/request-mode.ts` 支持显式 `system` 和 `messages` 中最新非空的官方 system 快照；最新快照无标记即关闭转写，忽略历史模式、空尾节点和用户正文；`src/reactions.ts` 按完整 grapheme cluster 在安全的 `text-delta` 边界精确转写 40 个规范字符与两个明确别名，并跨 block 累计数量。转写前用 `mdast-util-from-markdown` 取得 CommonMark AST 的真实代码、链接和图片节点边界，另行保护裸 HTTP(S) URL；尚未闭合的流式片段由状态扫描器跟踪链接目标的括号层级与 HTML 属性引号，普通方括号在闭合且出现非链接后缀后立即恢复输出，避免提前发出之后需要撤回的内容或无意义地扣住后文。关闭的位置或超额表情保留原字符；未知 Unicode、肤色或性别变体和双冒号文本保持原样，不做近似匹配。模型直出的本插件 Markdown 图片会按标准文件名重新收敛到 catalog 和当前包 URL，未知文件名删除；代码、链接、普通外部图片和转义内容不改写。
 4. 转写请求开始时固定行内 `activePack` 与独立大图 `blockPack`，单个表情独占顶层段落时使用大图，其余使用行内图；结果引用当前 Host 的 `/api/dsh-emoji/assets/<pack-id>/<version>/<file>` 绝对 loopback URL，行内包失效时使用内置 `deepseek@8`，独立包失效时关闭大图。
 5. `src/packs.ts` 索引内置包和 `$DSH_HOME/emoji-packs/` 用户包；`src/assets.ts` 通过 DSH 的 `webServer` 服务注册路由并只提供索引白名单内的 PNG 和静态 WebP。v0.1 的两段式内置 URL 继续兼容。
-6. `src/client/index.ts` 依赖 `dsh-client-ui-plugin-manager` 提供的 keyed `plugins.bundle.config` 插槽，以包名 `dsh-emoji` 注册详情页卡片，并只对 dsh-emoji 路由图片应用可配置的四档行内尺寸；默认 `normal` 为 `1.5em`，基线偏移随档位计算。
+6. `src/client/index.ts` 注册 `settings.section` 表情分区，宿主未关联插件详情时通过 `plugins.bundle.config` 提供同一表单。仅对 dsh-emoji 路由图片应用可配置的四档行内尺寸；默认 `normal` 为 `1.5em`，基线偏移随档位计算。
 
 ## 素材链路
 

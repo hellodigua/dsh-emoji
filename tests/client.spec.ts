@@ -45,7 +45,12 @@ afterEach(() => {
 })
 
 describe('Web Client inline style', () => {
-  it.each([false, true])('按包名注册配置插槽并等待启用完成再读设置（热启用：%s）', (hotEnable) => {
+  it.each([
+    { hotEnable: false, hasSectionView: false },
+    { hotEnable: false, hasSectionView: true },
+    { hotEnable: true, hasSectionView: false },
+    { hotEnable: true, hasSectionView: true },
+  ])('注册表情分区并保留唯一插件配置（热启用：$hotEnable，分区视图：$hasSectionView）', ({ hotEnable, hasSectionView }) => {
     let busy = hotEnable
     const listeners = new Set<() => void>()
     const changes = {
@@ -56,7 +61,15 @@ describe('Web Client inline style', () => {
       },
     }
     const bundle = vi.fn(() => changes)
-    const register = vi.fn((_options: unknown) => vi.fn())
+    const register = vi.fn((_options: {
+      name: string
+      label?: () => string
+      inject: () => { hooks: { emojiSettings: EmojiSettingsController } }
+    }) => vi.fn())
+    let linked = true
+    let strings: Record<string, string> = emojiZh
+    const entries = () => linked ? [{ options: { id: EMOJI_SETTINGS_NAMESPACE }, module: EMOJI_SETTINGS_NAMESPACE }] : []
+    const subscribe = vi.fn((_name: string, _listener: () => void) => vi.fn())
     const rpc = {
       call: vi.fn().mockResolvedValue({
         ok: true,
@@ -69,12 +82,13 @@ describe('Web Client inline style', () => {
         if (name === 'connection') return { rpc, isLoopback: true }
         if (name === 'pluginChanges' && hotEnable) return { bundle }
       },
-      locale: { register: vi.fn(() => vi.fn()) },
+      locale: { register: vi.fn(() => vi.fn()), bind: () => (key: string) => strings[key] },
       on: vi.fn(() => vi.fn()),
       remote: { $on: vi.fn(() => vi.fn()) },
       slots: {
-        inject: vi.fn((_name: string, setup: () => unknown) => { setup() }),
-        register,
+        inject: vi.fn((_name: string, setup: () => () => void) => setup()),
+        register, entries, subscribe,
+        snapshot: (key: string) => key === 'factory:settings.section.view' && hasSectionView ? [{}] : [],
       },
     }
 
@@ -89,12 +103,27 @@ describe('Web Client inline style', () => {
       expect(listeners.size).toBe(0)
     }
     expect(rpc.call).toHaveBeenCalledTimes(1)
-    expect(register).toHaveBeenCalledTimes(1)
-    expect(register.mock.calls[0]?.[0]).toMatchObject({
-      name: 'plugins.bundle.config',
-      key: EMOJI_SETTINGS_NAMESPACE,
-    })
-    expect(register.mock.calls[0]?.[0]).not.toHaveProperty('order')
+    const section = register.mock.calls[0]![0]
+    expect(section).toMatchObject({ name: 'settings.section', id: EMOJI_SETTINGS_NAMESPACE })
+    expect(section.label?.()).toBe('表情')
+    strings = emojiEn
+    expect(section.label?.()).toBe('Emoji')
+    expect(register).toHaveBeenCalledTimes(hasSectionView ? 1 : 2)
+    const sync = subscribe.mock.calls[0]![1]
+    linked = false
+    sync()
+    expect(register).toHaveBeenCalledTimes(2)
+    const card = register.mock.calls[1]![0]
+    expect(card).toMatchObject({ name: 'plugins.bundle.config', key: EMOJI_SETTINGS_NAMESPACE })
+    expect(card).not.toHaveProperty('order')
+    expect(section.inject().hooks.emojiSettings).toBe(card.inject().hooks.emojiSettings)
+    linked = true
+    sync()
+    const disposeCard = register.mock.results[1]!.value
+    expect(disposeCard).toHaveBeenCalledTimes(hasSectionView ? 1 : 0)
+    ctx.slots.inject.mock.results[1]!.value()
+    expect(disposeCard).toHaveBeenCalledTimes(1)
+    expect(subscribe.mock.results[0]!.value).toHaveBeenCalledOnce()
   })
 
   it('设置卡片提供键集合完全一致的中英文文案', () => {

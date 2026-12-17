@@ -3,6 +3,7 @@ import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import {
@@ -71,7 +72,21 @@ button:has(> ${EMOJI_SELECTOR}[src$="#dsh-emoji-block"]) {
 }
 
 ${EMOJI_SETTINGS_CARD_SELECTOR} {
+  container-type: inline-size;
   transition: border-color .16s, background .16s;
+}
+
+@container (max-width: 520px) {
+  ${EMOJI_SETTINGS_CARD_SELECTOR} fieldset {
+    --dsh-emoji-columns: 2;
+  }
+}
+
+@container (max-width: 280px) {
+  ${EMOJI_SETTINGS_CARD_SELECTOR} fieldset {
+    --dsh-emoji-columns: 1;
+    --dsh-emoji-modes: 1;
+  }
 }
 
 ${EMOJI_SETTINGS_CARD_SELECTOR}:hover {
@@ -215,27 +230,53 @@ export function apply(ctx: ClientContext): void {
     }
   }, 'dsh-emoji: settings invalidations')
 
-  // The namespace identifies this card in the Host schema and Client registry.
+  // 两个入口共用同一个草稿、写入队列和设置订阅。
+  const shared = {
+    locale: EMOJI_LOCALE_NS,
+    inject: () => ({
+      hooks: { emojiSettings: controller },
+      editMode: controller.editMode,
+      editDisplaySize: controller.editDisplaySize,
+      editEnabled: controller.editEnabled,
+      editHideUnmatched: controller.editHideUnmatched,
+      editCustomPrompt: controller.editCustomPrompt,
+      editActivePack: controller.editActivePack,
+      uploadPack: controller.uploadPack,
+      removePack: controller.removePack,
+      save: controller.save,
+      discard: controller.discard,
+      reset: controller.reset,
+    }),
+  } as const
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    ...shared,
+    name: 'settings.section',
+    id: EMOJI_SETTINGS_NAMESPACE,
+    order: 30,
+    label: () => ctx.locale.bind(EMOJI_LOCALE_NS)('section'),
+  }, EmojiSettingsCard))
+
   ctx.slots.inject('plugins.bundle.config', () => {
-    const settingsSlotOptions = {
-      name: 'plugins.bundle.config' as const,
-      key: EMOJI_SETTINGS_NAMESPACE,
-      locale: EMOJI_LOCALE_NS,
-      inject: () => ({
-        hooks: { emojiSettings: controller },
-        editMode: controller.editMode,
-        editDisplaySize: controller.editDisplaySize,
-        editEnabled: controller.editEnabled,
-        editHideUnmatched: controller.editHideUnmatched,
-        editCustomPrompt: controller.editCustomPrompt,
-        editActivePack: controller.editActivePack,
-        uploadPack: controller.uploadPack,
-        removePack: controller.removePack,
-        save: controller.save,
-        discard: controller.discard,
-        reset: controller.reset,
-      }),
-    } as const
-    return ctx.slots.register(settingsSlotOptions, EmojiSettingsCard)
+    let disposeCard: (() => void) | undefined
+    // 宿主能按模块将设置分区投影到组件行时，不再额外挂载整包卡片。
+    const syncCard = (): void => {
+      const linked = ctx.slots.entries('settings.section').some(entry =>
+        entry.options.id === EMOJI_SETTINGS_NAMESPACE && entry.module === EMOJI_SETTINGS_NAMESPACE)
+        && ctx.slots.snapshot?.('factory:settings.section.view').length
+      if (linked) {
+        disposeCard?.()
+        disposeCard = undefined
+      } else {
+        disposeCard ??= ctx.slots.register({
+          ...shared, name: 'plugins.bundle.config', key: EMOJI_SETTINGS_NAMESPACE,
+        }, EmojiSettingsCard)
+      }
+    }
+    syncCard()
+    const unsubscribe = ctx.slots.subscribe('settings.section', syncCard)
+    return () => {
+      unsubscribe()
+      disposeCard?.()
+    }
   })
 }

@@ -2,7 +2,7 @@
 
 ## 目标
 
-让用户从 Web 侧栏「插件 → dsh-emoji」调整 AI 使用表情的频率，保存后从下一次模型调用开始生效，不要求重启 Host，也不修改 DSH core。
+用户可以从「设置 → 表情」或「插件 → dsh-emoji」调整 AI 使用表情的频率。保存后从下一次模型调用开始生效，无需重启 Host。
 
 ## 配置模型
 
@@ -26,7 +26,7 @@ Loader 的 Config 以 `.volatile()` 声明整个配置对象。Settings 将它�
 ## 数据流
 
 1. Host half 读取官方 `Volatile<EmojiSettings>` 配置引用，Settings 服务按 Loader schema 自动发现表单；可选注入中以 `configure({ auto: false }, ctx.fiber)` 声明自有页面策略，Settings 服务缺席不影响表情转写。
-2. Web Client 注入 `dsh-client-ui-plugin-manager`，以包名 `dsh-emoji` 为 key 在 `plugins.bundle.config` 注册配置卡片。卡片在插件详情页默认展开。宿主提供 `pluginChanges` 时，插件在自身 Bundle 变更完成后读取设置。
+2. Web Client 以 `dsh-emoji` 为 id 注册 `settings.section`。宿主支持分区视图且提供同名模块归属时，插件详情复用该分区；否则通过 `plugins.bundle.config` 按包名注册配置卡片。宿主提供 `pluginChanges` 时，插件在自身 Bundle 变更完成后读取设置。
 3. Client 通过 `/api` 通道下 `dsh-emoji-settings/*` 的 Connection RPC 执行 `get`、`save`、`reset`、`pack-upload`、`pack-remove`；包操作细节见 [`user-emoji-packs.md`](user-emoji-packs.md)。
 4. 写入携带 Settings revision；陈旧写入返回稳定的 `settings-conflict` 错误码，避免覆盖其他标签页的新值。Host wire message 使用英文 canonical 文案，Client 不直接向用户展示它。
 5. Loader 提交实时配置后发出 `loader/volatile-update`；模式、附加提示词、位置开关、选包或包目录代际改变时触发 `system-prompt/change`，读取值始终来自官方配置引用。
@@ -40,7 +40,7 @@ Loader 的 Config 以 `.volatile()` 声明整个配置对象。Settings 将它�
 
 ## 卡片界面一致性
 
-`plugins.bundle.config` 是按 npm 包名分发的官方 keyed slot；本插件使用 `dsh-emoji` key，并拥有自己的卡片渲染。折叠图标使用 `@deepseek-ai/dsh-client-ui-primitives` 的 `IconChevronDownOutlineRegular`。所有选择器均以 `data-dsh-emoji-settings-*` 或 `dsh-emoji-settings-*` 命名，只作用于本插件卡片。
+设置分区直接展示表单，插件详情的整包卡片可折叠。两个入口共用 `EmojiSettingsController` 的草稿、保存队列和订阅；表单元素 id 与单选组名称按实例生成，允许同时打开两个入口。尺寸选项按容器宽度排列为四列、两列或一列。
 
 ## 安全边界
 
