@@ -51,11 +51,11 @@ afterEach(async () => {
   packRoot = undefined
 })
 
-async function setup(options?: { settings?: boolean; scanning?: Promise<void> }): Promise<{ ctx: Context; adapter: TextAdapter; packs: EmojiPackStore; fiber: Fiber }> {
+async function setup(options?: { settings?: boolean; initialize?: () => Promise<void> }): Promise<{ ctx: Context; adapter: TextAdapter; packs: EmojiPackStore; fiber: Fiber }> {
   const adapter = new TextAdapter()
   packRoot = await mkdtemp(join(tmpdir(), 'dsh-emoji-packs-'))
   const packs = new EmojiPackStore({ root: packRoot })
-  if (options?.scanning) vi.spyOn(packs, 'initialize').mockReturnValueOnce(options.scanning)
+  if (options?.initialize) vi.spyOn(packs, 'initialize').mockImplementationOnce(options.initialize)
   const fixture = await configurationFixture({
     settings: options?.settings === true,
     plugin: { Config, inject: ['llm', 'systemPrompt'], apply: (ctx: Context, config: Config) => applyWithPackStore(ctx, config, packs) },
@@ -109,9 +109,14 @@ async function modelText(ctx: Context, legacy = false): Promise<string> {
 describe('real Cordis service composition', () => {
   it('素材仍在扫描时的设置请求等待就绪，避免热启用返回 404 或空列表', async () => {
     const scan = Promise.withResolvers<void>()
-    const starting = setup({ settings: true, scanning: scan.promise })
+    const initialize = vi.fn(() => scan.promise)
+    const starting = setup({ settings: true, initialize })
     try {
-      await vi.waitFor(() => expect(context?.get('connection')).toBeDefined())
+      // 连接服务可能先于插件启动，需等到素材扫描开始再发请求。
+      await vi.waitFor(() => {
+        expect(context?.get('connection')).toBeDefined()
+        expect(initialize).toHaveBeenCalledOnce()
+      })
       const connection = context!.connection
       const shared = connection.createSharedFetchHandler('/api')
       const read = shared.fetch(new Request('http://localhost/api/dsh-emoji-settings/get', {
