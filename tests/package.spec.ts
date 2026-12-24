@@ -51,16 +51,19 @@ describe('Profile Bundle package', () => {
       '0.2.0-rc.2': 'unknown',
       '0.2.2-rc.5': 'unknown',
       '0.3.0-rc.2': 'unknown',
+      '0.3.0-rc.4': 'unknown',
+      '0.4.0-alpha.1': 'unknown',
     })
+    expect(packageJson.engines.dsh).toBe('^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.5 || >=0.3.0-rc.2 <1.0.0-0')
     const dshPeers = Object.entries(packageJson.peerDependencies)
       .filter(([name]) => name.startsWith('@deepseek-ai/dsh-'))
     expect(dshPeers.length).toBeGreaterThan(0)
     for (const [, range] of dshPeers) {
-      expect(range).toBe('^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.5 || ^0.3.0-rc.2')
+      expect(range).toBe(`${packageJson.engines.dsh} || ^0.4.0-alpha.1`)
     }
-    expect(packageJson.peerDependencies['@deepseek-ai/cordis']).toBe('^4.0.4')
-    expect(packageJson.peerDependencies['@deepseek-ai/cordis-plugin-loader']).toBe('^1.0.5')
-    expect(packageJson.peerDependencies['@deepseek-ai/schemastery']).toBe('^3.18.4')
+    expect(packageJson.peerDependencies['@deepseek-ai/cordis']).toBe('^4.0.4 || ^4.2.2-alpha.3')
+    expect(packageJson.peerDependencies['@deepseek-ai/cordis-plugin-loader']).toBe('^1.0.5 || ^1.2.2-alpha.3')
+    expect(packageJson.peerDependencies['@deepseek-ai/schemastery']).toBe('^3.18.4 || ^3.20.2-alpha.3')
     for (const [name] of dshPeers) {
       expect(packageJson.devDependencies[name]).toBe('0.3.0-rc.2')
     }
