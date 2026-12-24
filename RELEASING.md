@@ -14,9 +14,11 @@ npm run release:check
 
 CI 在 `main` push 和 pull request 上执行同一检查。发布 workflow 还会要求构建后工作区没有差异，保证提交的 `lib/` 与源码一致。
 
-## 人工审阅关卡
+## 发版准备
 
-发版准备直接在 `main` 上进行。默认只更新 `package.json` 和 `CHANGELOG.md`；lockfile 只在确实记录根包版本时更新，README 只在安装方式改变时更新。准备完成后先停止，不创建提交、不推送、不打 tag；用户审阅并明确确认继续后，保留其在审阅期间所做的修改，再完成 release commit 和余下发布流程。
+收到明确的发版指令后，按下述流程一次完成版本更新、校验、提交、推送和发布。若指定先审阅或只准备版本，则在更新版本号和日志后暂停。已有发版草稿时，先核对并保留用户修改。
+
+从干净且与远端同步的 `main` 开始。默认只更新 `package.json` 和 `CHANGELOG.md`；lockfile 只在确实记录根包版本时更新，README 只在安装方式改变时更新。完成构建与检查后提交 `chore(release): vX.Y.Z`，运行 `pnpm release:check`，通过后推送 `main` 并等待 CI。
 
 ## GitHub → npm 自动化契约
 
@@ -37,7 +39,7 @@ npm Trusted Publisher 绑定仓库 `hellodigua/dsh-emoji` 和 workflow 文件名
 
 - `main` 包含完整源码、测试和最新 `lib/`。
 - `package.json` 中是本次要发布的 SemVer 版本，包名为 `dsh-emoji`。
-- `CHANGELOG.md` 已记录并经人工审阅确认该版本。
+- `CHANGELOG.md` 已记录该版本的发布日期和用户可见的变更。
 - npm Trusted Publisher 已配置完成。
 - `npm run release:check` 与 GitHub CI 均通过。
 
