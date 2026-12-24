@@ -90,7 +90,7 @@ User packs live under `$DSH_HOME/emoji-packs/` (default `~/.dsh/emoji-packs/`), 
 
 ## Compatibility
 
-Supported DSH range: `^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.5 || ^0.3.0-rc.2`. Use Node.js `>=24.9.0` and meet the requirements of your DSH version. The Web Profile supplies the shared runtime. Settings persist in the active Profile's `cordis.patch.yml`, and image packs live in DSH Home. See `dsh.compatibility.dshReleases` in `package.json` for each release's verification status.
+DSH version range (`engines.dsh`): `^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.5 || >=0.3.0-rc.2 <1.0.0-0`. Use Node.js `>=24.9.0` and meet the requirements of your DSH version. The Web Profile supplies the shared runtime. Settings persist in the active Profile's `cordis.patch.yml`, and image packs live in DSH Home. See `dsh.compatibility.dshReleases` in `package.json` for each release's verification status.
 
 ## Local development
 
